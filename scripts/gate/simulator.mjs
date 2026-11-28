@@ -28,7 +28,7 @@ import { duration } from './gate.mjs';
 import { shardNamed } from './parts.mjs';
 import { judge } from './reading.mjs';
 import { inSlot, slotDirectory } from './slot.mjs';
-import { allowedKnownIssues } from './steps.mjs';
+import { allowedKnownIssues, allowedSkips } from './steps.mjs';
 import { checkAuditScreenshots, readAttachmentNames, readResultBundle } from './xcresult.mjs';
 
 /** The name of the gate's own simulator. The gate makes it when the machine has none. */
@@ -1098,7 +1098,8 @@ export async function runSimulatorTier({ root, directory, build = true, shard, s
     const exit = await xcodebuild(args, { root, log: path.join(directory, log), env });
     const reading = bundle === undefined ? null : readResultBundle(bundle);
     onReading?.(reading);
-    const problem = reading === null ? null : judge(reading, [], allowedKnownIssues);
+    // The same named lists as the check of the result bundles after the step (steps.mjs).
+    const problem = reading === null ? null : judge(reading, allowedSkips, allowedKnownIssues);
     const ok = exit === 0 && problem === null;
     const why = problem ?? `xcodebuild ended with ${exit}`;
     // The rest of a run's time is Xcode's own: installing the app, and launching the test runner.

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { allowedKnownIssues } from './steps.mjs';
+import { allowedKnownIssues, allowedSkips } from './steps.mjs';
 import { testResults } from './xcresult-fixture.mjs';
 import { readTestResults } from './xcresult.mjs';
 
@@ -1190,6 +1190,15 @@ test('the gate allows known issues only for the lagging record, in the two journ
   const claim = readFileSync(new URL('ClaimJourney.swift', journeys), 'utf8');
   assert.match(share, /waitPastStateRecordLag\(\n\s*of: app, "activation", in: "ShareExtensionJourney"/);
   assert.match(claim, /await end\(app, in: "ClaimJourney"\)/);
+});
+
+test('the gate allows one skip: the drag journey, which skips itself where the window has no sidebar', () => {
+  assert.deepEqual(allowedSkips, ['JourneyTests.DragJourney/testDrag()']);
+  const drag = readFileSync(new URL('../../JourneyTests/DragJourney.swift', import.meta.url), 'utf8');
+  assert.equal(drag.match(/throw XCTSkip\(/g).length, 1);
+  // Each run of the simulator step judges its own bundle with the same named lists as the step's check after it.
+  const script = readFileSync(new URL('./simulator.mjs', import.meta.url), 'utf8');
+  assert.ok(script.includes('judge(reading, allowedSkips, allowedKnownIssues)'));
 });
 
 test('the wait past the lag expects only its own issue, with continueAfterFailure on only around the call, then waits itself', () => {
