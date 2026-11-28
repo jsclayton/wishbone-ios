@@ -61,10 +61,9 @@ struct UserPageScreen: View {
         }
       }
     }
-    // The item rows are the source of a drag of an item, and the items part is the target of one from another list,
-    // as a list's page is.
+    // The item rows are the source of a drag of an item. The page takes no drop yet: see "Where an item can land" in
+    // `docs/spec.md`.
     .itemDragContainer(in: session)
-    .itemDropTarget(page: .listPage(listID: page.primaryList?.id ?? "", sort: .listOrder), in: session)
     .cantReachLine(of: session)
     .navigationTitle(Text(page.user.name))
     #if os(iOS)

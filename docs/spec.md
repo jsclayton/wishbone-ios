@@ -723,6 +723,7 @@ In any window, on any device:
 
 - A drop on another list's page goes to the end of that list (`list_id` only), as on its row. The drop point comes later: no SwiftUI drop API reached the app for a drop inside a page. Only the list's own reorder did.
 - An iPhone starts no item drag: its lists don't start one. Move to… and Reorder do the same work there.
+- A person's page takes no drop and no reorder by drag. Its items part is not yet a target of its own: a target on the whole page would take a drop on its Other lists rows too, and move the item to the primary list.
 
 ### Every drag has a way without dragging
 

@@ -50,7 +50,7 @@ The admin's **Parents** row pushes a screen with the user's parents, each with R
 
 - **Narrow and wide:** one column of readable width.
 - **Several windows:** the page can be opened in a new window from wherever its row is. A change to an item shows in every window.
-- **A drop target:** the items part behaves as a list's page does. It takes an item from another list that the viewer can edit, at the drop point (for now at the end: see [Where an item can land](../spec.md#where-an-item-can-land)), and one link, text, or image from another app. The page as a whole is not a target: a person can have several lists.
+- **A drop target:** the items part behaves as a list's page does. It takes an item from another list that the viewer can edit, at the drop point, and one link, text, or image from another app. The page as a whole is not a target: a person can have several lists. For now the items part takes no drop and no reorder by drag (see [Where an item can land](../spec.md#where-an-item-can-land)). Its rows can be dragged to another list.
 
 ## Actions
 

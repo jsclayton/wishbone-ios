@@ -207,34 +207,61 @@ public enum ItemDrop: Equatable, Sendable {
   }
 }
 
-/// The drags of items that are on their way, in every window of the app: what each target reads to know whether it
-/// takes the drag, so that a target that refuses it shows no highlight. A source's container gives the references of
-/// the items in its drag when the drag starts, and again when the drag changes, and takes them out when it ends. A
-/// drag that holds two items or more has a reference for each, and every target refuses it.
+/// The drag of an item that is on its way, in every window of the app: what each target reads to know whether it takes
+/// the drag, so that a target that refuses it shows no highlight. A source's container gives the references of the
+/// items in its drag when the drag starts, and again when the drag changes, and takes them out when it ends. A drag
+/// that holds two items or more has a reference for each, and every target refuses it.
+///
+/// **Only the latest drag counts.** Targets read the drag that started last, of those that haven't ended. So a drag
+/// whose end never came, as when its source went away during it, can't refuse the drags after it: the next drag that
+/// starts takes its place. A timer would refuse every drag until it ran out, and a source that goes away can't tell
+/// whether its drag goes on in another window. A drop decides from what the drag carries, not from this, so a target
+/// that a stale drag left enabled can't make a wrong move.
 @MainActor
 @Observable
 public final class ItemDrags {
   /// The one for the app: a drag goes from one window to another.
   public static let app = ItemDrags()
 
-  /// The references of the items in each drag on its way, by the drag.
-  private var drags: [DragSession.ID: [ItemReference]] = [:]
+  /// The drags on their way, by the drag, the one that started last at the end, with the references of their items.
+  private var drags: [(id: AnyHashable, references: [ItemReference])] = []
 
   public init() {}
 
-  /// The references of the items in the drags on their way. Empty when there is none.
+  /// The references of the items in the latest drag on its way. Empty when there is none.
   public var dragged: [ItemReference] {
-    drags.values.flatMap(\.self)
+    drags.last?.references ?? []
   }
 
-  /// A source's drag started, or its items changed.
-  public func update(_ drag: DragSession.ID, holding references: [ItemReference]) {
-    if drags[drag] != references { drags[drag] = references }
+  /// A source's drag started, or its items changed. A drag that starts is the latest.
+  public func update(_ drag: some Hashable & Sendable, holding references: [ItemReference]) {
+    let id = AnyHashable(drag)
+    if let index = drags.firstIndex(where: { $0.id == id }) {
+      if drags[index].references != references { drags[index].references = references }
+    } else {
+      drags.append((id, references))
+    }
   }
 
   /// A source's drag ended, with a drop or without one.
-  public func ended(_ drag: DragSession.ID) {
-    if drags[drag] != nil { drags[drag] = nil }
+  public func ended(_ drag: some Hashable & Sendable) {
+    let id = AnyHashable(drag)
+    if drags.contains(where: { $0.id == id }) { drags.removeAll { $0.id == id } }
+  }
+
+  /// Whether a target takes the latest drag, and so is enabled and shows its highlight: a list's row, or a person's
+  /// row. See `ItemDrop.accepts(_:on:in:)`.
+  public func takes(on target: ItemDrop.Target, in copy: some ItemDropCopy) -> Bool {
+    ItemDrop.accepts(dragged, on: target, in: copy)
+  }
+
+  /// Whether a list's page takes the latest drag, and so is enabled and shows its highlight: a move of an item from
+  /// another list. A drag from the list itself is a reorder, which the page's `onMove` takes, never this target.
+  public func takesAMove(onPage target: ItemDrop.Target, in copy: some ItemDropCopy) -> Bool {
+    guard case .listPage(let listID, _) = target, ItemDrop.accepts(dragged, on: target, in: copy),
+      let item = dragged.first.flatMap({ copy.draggableItem($0.itemID) })
+    else { return false }
+    return item.listID != copy.serverID(of: listID)
   }
 }
 
@@ -296,7 +323,7 @@ private struct ItemDropRow: ViewModifier {
   func body(content: Content) -> some View {
     content
       .dropDestination(
-        for: ItemReference.self, isEnabled: ItemDrop.accepts(drags.dragged, on: target, in: session)
+        for: ItemReference.self, isEnabled: drags.takes(on: target, in: session)
       ) { references, _ in
         guard let drop = ItemDrop.drop(references, on: target, before: nil, shown: [], in: session) else { return }
         drops += 1
@@ -307,8 +334,8 @@ private struct ItemDropRow: ViewModifier {
 }
 
 extension View {
-  /// A list's page, or the items part of a person's page, as the target of a drag from another list: the item goes to
-  /// the end of the page's list, as on its row. The page takes only a drag that it accepts, so a page that refuses it
+  /// A list's page as the target of a drag from another list: the item goes to the end of the list, as on its row. A
+  /// person's page is no target yet: see "Where an item can land" in `docs/spec.md`. The page takes only a drag that it accepts, so a page that refuses it
   /// shows no highlight. Each drop has the haptic of a drop. A drag from the list itself is a reorder, which the
   /// page's `onMove` takes, where the list allows it.
   func itemDropTarget(page target: ItemDrop.Target, in session: SessionModel) -> some View {
@@ -326,19 +353,12 @@ private struct ItemDropPage: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .dropDestination(for: ItemReference.self, isEnabled: takesAMove) { references, _ in
+      .dropDestination(for: ItemReference.self, isEnabled: drags.takesAMove(onPage: target, in: session)) {
+        references, _ in
         guard let drop = ItemDrop.drop(references, on: target, before: nil, shown: [], in: session) else { return }
         drops += 1
         Task { await drop.make(in: session, from: window) }
       }
       .sensoryFeedback(.impact, trigger: drops)
-  }
-
-  /// Whether the drag on its way is a move that the page takes: an item from another list.
-  private var takesAMove: Bool {
-    guard case .listPage(let listID, _) = target, ItemDrop.accepts(drags.dragged, on: target, in: session),
-      let item = drags.dragged.first.flatMap({ session.draggableItem($0.itemID) })
-    else { return false }
-    return item.listID != session.serverID(of: listID)
   }
 }

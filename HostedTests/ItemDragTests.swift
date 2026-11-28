@@ -165,4 +165,77 @@ struct ItemDragTests {
       #expect(ItemDrop.drop([reference("b2")], on: own, before: "b1", shown: ["b2", "b1"], in: copy) == nil)
     }
   }
+
+  // MARK: - 5. The drag on its way, and each target's highlight
+
+  @Test(
+    """
+    A target is enabled, and shows its highlight, only for the drag on its way that it takes: never with no drag, \
+    never for two items, and no longer once the drag ended
+    """
+  )
+  func highlight() throws {
+    let copy = try Copy()
+    let drags = ItemDrags()
+    let row = ItemDrop.Target.listRow(listID: "b")
+    let page = ItemDrop.Target.listPage(listID: "b", sort: .listOrder)
+    let own = ItemDrop.Target.listPage(listID: "a", sort: .listOrder)
+    func lit() -> [Bool] {
+      [
+        drags.takes(on: row, in: copy), drags.takesAMove(onPage: page, in: copy),
+        drags.takesAMove(onPage: own, in: copy), drags.takes(on: .listRow(listID: "c"), in: copy),
+        drags.takes(on: .personRow, in: copy),
+      ]
+    }
+    // No drag: nothing is enabled.
+    #expect(drags.dragged.isEmpty)
+    #expect(lit() == [false, false, false, false, false])
+
+    // One item: another list's row and page take it. Its own list's page takes it as a reorder through `onMove`,
+    // never as a move. A list that the user can't edit, and a person's row, refuse it.
+    drags.update("drag", holding: [reference("a1")])
+    #expect(drags.dragged == [reference("a1")])
+    #expect(lit() == [true, true, false, false, false])
+
+    // A second item joins the drag: every target refuses it.
+    drags.update("drag", holding: [reference("a1"), reference("a2")])
+    #expect(drags.dragged.count == 2)
+    #expect(lit() == [false, false, false, false, false])
+
+    // The drag ends: it is taken out, and nothing is enabled.
+    drags.ended("drag")
+    #expect(drags.dragged.isEmpty)
+    #expect(lit() == [false, false, false, false, false])
+  }
+
+  @Test(
+    """
+    Only the latest drag counts: a drag whose end never came can't refuse the drags after it, and an older drag \
+    counts again once a newer one ended
+    """
+  )
+  func staleDrag() throws {
+    let copy = try Copy()
+    let drags = ItemDrags()
+    let row = ItemDrop.Target.listRow(listID: "b")
+    // A drag of two items whose end never came, as when its source went away during it.
+    drags.update("stale", holding: [reference("a1"), reference("a2")])
+    #expect(!drags.takes(on: row, in: copy))
+
+    // The next drag takes its place.
+    drags.update("next", holding: [reference("a3")])
+    #expect(drags.dragged == [reference("a3")])
+    #expect(drags.takes(on: row, in: copy))
+    // A change to the older drag doesn't take the place of the newer one.
+    drags.update("stale", holding: [reference("a1")])
+    #expect(drags.dragged == [reference("a3")])
+
+    // The newer drag ends: the older one counts again, until a drag after it starts.
+    drags.ended("next")
+    #expect(drags.dragged == [reference("a1")])
+    drags.update("last", holding: [reference("b1")])
+    #expect(drags.dragged == [reference("b1")])
+    #expect(drags.takes(on: .listRow(listID: "a"), in: copy))
+    #expect(!drags.takes(on: row, in: copy))
+  }
 }
