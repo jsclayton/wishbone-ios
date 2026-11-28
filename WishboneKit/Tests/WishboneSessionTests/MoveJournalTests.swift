@@ -139,6 +139,61 @@ struct MoveJournalTests {
     #expect(String(decoding: body, as: UTF8.self) == #"{"list_id":"b"}"#)
   }
 
+  @Test(
+    """
+    A drop at a point shows the item beside its neighbour on the other list, and the others shift, as the server's \
+    shift rule moves them. A neighbour that is gone keeps the place shown, and a place past the end is the end
+    """
+  )
+  func atAPoint() {
+    let rows = [
+      item("1", on: "a", at: 0), item("2", on: "a", at: 1), item("3", on: "b", at: 0), item("4", on: "b", at: 2),
+    ]
+    func drop(_ neighbour: ItemNeighbour?, position: Int?) -> [ItemRow] {
+      let action = UnsentChange.Action.moveItem(
+        ItemMove(
+          itemID: "1", fromListID: "a", toListID: "b", toListName: "List b", position: position,
+          neighbour: neighbour))
+      return LocalDatabase.applying([change(action)], to: rows)
+    }
+    func onB(_ shown: [ItemRow]) -> [String] {
+      shown.filter { $0.listID == "b" }.map { "\($0.id)@\($0.position)" }
+    }
+    // Before 4, whose place has a gap before it, as for an item that the user doesn't see: 1 takes 4's place.
+    #expect(onB(drop(.before("4"), position: 0)) == ["3@0", "1@2", "4@3"])
+    #expect(onB(drop(.after("3"), position: 9)) == ["3@0", "1@1", "4@3"])
+    #expect(drop(.after("3"), position: 9).filter { $0.listID == "a" }.map { "\($0.id)@\($0.position)" } == ["2@0"])
+    // The neighbour is gone: the place kept, or the end for a place past it.
+    #expect(onB(drop(.before("9"), position: 1)) == ["3@0", "1@1", "4@3"])
+    #expect(onB(drop(.before("9"), position: 9)) == ["3@0", "4@2", "1@3"])
+    // No neighbour and no place: the end, as Move to… goes.
+    #expect(onB(drop(nil, position: nil)) == ["3@0", "4@2", "1@3"])
+  }
+
+  @Test(
+    """
+    The journal reads a drop back with its place and its neighbour, and a move that an earlier version of the app \
+    wrote, with only list_id, as a move to the end
+    """
+  )
+  func dropRoundTrip() async throws {
+    let database = try LocalDatabase.inMemory()
+    let drop = UnsentChange.Action.moveItem(
+      ItemMove(itemID: "7", fromListID: "a", toListID: "b", toListName: "List b", position: 2, neighbour: .after("5")))
+    try await database.record(drop, title: "Kettle")
+    try await database.record(move("8", from: "a", to: "b"), title: "Kettle")
+    try await database.change { database in
+      try database.execute(
+        sql: "UPDATE unsentChange SET patch = ? WHERE targetID = '8'",
+        arguments: [#"{"list_id":"b","listName":"List b","fromListID":"a"}"#])
+    }
+    let (changes, _) = try await database.unsentChangesAndStandIns()
+    #expect(changes.map(\.action) == [drop, move("8", from: "a", to: "b")])
+
+    let body = try JSONEncoder().encode(ItemChanges(listID: "b", position: 2))
+    #expect(try JSONSerialization.jsonObject(with: body) as? [String: AnyHashable] == ["list_id": "b", "position": 2])
+  }
+
   @Test("A refused create takes the move of its item with it")
   func refusedCreate() async throws {
     let database = try LocalDatabase.inMemory()

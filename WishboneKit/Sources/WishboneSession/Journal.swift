@@ -108,9 +108,12 @@ public struct UnsentChange: Sendable, Equatable, Identifiable {
     /// leaves the copy at once. The item keeps its price.
     case deleteStoreLink(itemID: String, storeLinkID: String)
 
-    /// Move to…: `PATCH /items/{id}` with only `list_id`. The item shows at the end of the other list at once, and
-    /// its old list and the new one each count it as the server will. An item that a create in the journal adds is
-    /// named by its stand-in ID, as for an edit. See "A drag between lists is a move" in `docs/spec.md`.
+    /// Move to…, and a drop on another list: `PATCH /items/{id}` with only `list_id`, and `position` for a drop at a
+    /// point on a list's page. The item shows at the end of the other list at once, or beside the item that the user
+    /// dropped it next to, and its old list and the new one each count it as the server will. The first send reads a
+    /// drop's place from that item, as a reorder does. An item that a create in the journal adds is named by its
+    /// stand-in ID, as for an edit, and so is such a neighbour. See "A drag between lists is a move" in
+    /// `docs/spec.md`.
     case moveItem(ItemMove)
 
     /// Reorder: `PATCH /items/{id}` with only `position`, the item's new place on its own list, from 0. The item shows
@@ -245,11 +248,40 @@ public struct ItemMove: Sendable, Equatable {
   /// The name of the list to move the item to, as it was when the user moved it: what a refusal names.
   public let toListName: String
 
-  public init(itemID: String, fromListID: String, toListID: String, toListName: String) {
+  /// The item's place on the new list, from 0: the `position` that a drop at a point sends with `list_id`. Nil for
+  /// Move to…, and for a drop on a list's row, which send only `list_id`, so the item goes to the end. Until the
+  /// first send, it is the place that the list showed when the user dropped the item, which is a guess where the list
+  /// has items that the user doesn't see. The first send reads it again from the neighbour, and keeps it.
+  public let position: Int?
+
+  /// The item on the new list that the user dropped it beside, until the first send reads the place from it. Nil
+  /// after that, and for a move to the end.
+  public let neighbour: ItemNeighbour?
+
+  public init(
+    itemID: String, fromListID: String, toListID: String, toListName: String, position: Int? = nil,
+    neighbour: ItemNeighbour? = nil
+  ) {
     self.itemID = itemID
     self.fromListID = fromListID
     self.toListID = toListID
     self.toListName = toListName
+    self.position = position
+    self.neighbour = neighbour
+  }
+
+  /// The move with its place read from the neighbour's place on the new list, `places`, by item ID: the places as
+  /// the server has them, or as the list shows them. With no neighbour, or one that isn't on the new list there, it
+  /// keeps the place that it has. Either way, it has no neighbour any more.
+  func resolved(in places: [String: ShiftRule.Place]) -> ItemMove {
+    let position: Int? =
+      if let neighbour, let beside = places[neighbour.itemID], beside.listID == toListID {
+        neighbour.place(joiningAt: beside.position)
+      } else {
+        self.position
+      }
+    return ItemMove(
+      itemID: itemID, fromListID: fromListID, toListID: toListID, toListName: toListName, position: position)
   }
 }
 
@@ -313,6 +345,23 @@ public enum ItemNeighbour: Sendable, Equatable {
     switch self {
     case .after: from < at ? at : at + 1
     case .before: from < at ? at - 1 : at
+    }
+  }
+
+  /// The same side of the item with the ID: the neighbour by the server's ID, in the place of a stand-in.
+  func naming(_ id: String) -> ItemNeighbour {
+    switch self {
+    case .after: .after(id)
+    case .before: .before(id)
+    }
+  }
+
+  /// The place that an item from another list takes to go beside the neighbour at `at`: after it, or in its place,
+  /// where the neighbour and the items after it shift one place down.
+  func place(joiningAt at: Int) -> Int {
+    switch self {
+    case .after: at + 1
+    case .before: at
     }
   }
 }
@@ -795,17 +844,32 @@ extension LocalDatabase {
     }
   }
 
-  /// The change to send, with a reorder's place read from its neighbour as the copy has it now. The journal sends in
-  /// order, so every change before it has its answer, and the copy has the server's places, the ones of a create's or
-  /// a move's item included. The row keeps the place, with no neighbour, before the change is sent, so a resend after
-  /// a lost answer sends the same body under the same key. Any other change, and a reorder that has no neighbour, is
-  /// as it is.
+  /// The change to send, with a reorder's or a drop's place read from its neighbour as the copy has it now. The
+  /// journal sends in order, so every change before it has its answer, and the copy has the server's places, the ones
+  /// of a create's or a move's item included. The row keeps the place, with no neighbour, before the change is sent,
+  /// so a resend after a lost answer sends the same body under the same key. Any other change, and a reorder or a
+  /// move that has no neighbour, is as it is.
   func resolvingPlace(of change: UnsentChange) async throws -> UnsentChange {
-    guard case .reorderItem(let reorder) = change.action, let neighbour = reorder.neighbour else { return change }
+    let ids: [String]
+    switch change.action {
+    case .reorderItem(let reorder):
+      guard let neighbour = reorder.neighbour else { return change }
+      ids = [reorder.itemID, neighbour.itemID]
+    case .moveItem(let move):
+      guard let neighbour = move.neighbour else { return change }
+      ids = [neighbour.itemID]
+    default:
+      return change
+    }
     return try await self.change { database in
-      let rows = try ItemRow.fetchAll(database, keys: [reorder.itemID, neighbour.itemID])
-      let action = UnsentChange.Action.reorderItem(
-        reorder.resolved(in: Dictionary(rows.map { ($0.id, $0.place) }) { first, _ in first }))
+      let rows = try ItemRow.fetchAll(database, keys: ids)
+      let places = Dictionary(rows.map { ($0.id, $0.place) }) { first, _ in first }
+      let action: UnsentChange.Action =
+        switch change.action {
+        case .moveItem(let move): .moveItem(move.resolved(in: places))
+        case .reorderItem(let reorder): .reorderItem(reorder.resolved(in: places))
+        default: change.action
+        }
       try database.execute(
         sql: "UPDATE \(UnsentChangeRow.databaseTableName.quotedDatabaseIdentifier) SET patch = ? WHERE id = ?",
         arguments: [try action.patch(), change.id])
@@ -1183,7 +1247,8 @@ extension LocalDatabase {
   /// - A create adds its item after the last item of its list, by its stand-in ID.
   /// - An edit shows over its row.
   /// - A delete takes the item out, and closes the gap on its list.
-  /// - A move takes the item after the last item of the other list, and closes the gap on its old one.
+  /// - A move takes the item after the last item of the other list, or beside its neighbour there for a drop at a
+  ///   point, and closes the gap on its old one.
   /// - A reorder puts the item beside its neighbour, or at its place when it has none, or last for a place past the
   ///   end, and the others in between shift.
   ///
@@ -1211,8 +1276,11 @@ extension LocalDatabase {
       case .moveItem(let move):
         guard let index = rows.firstIndex(where: { $0.id == move.itemID }), rows[index].listID != move.toListID
         else { continue }
+        // Beside its neighbour, where the list shows it now, as for a reorder. A place past the end is the end.
+        let position = move.resolved(in: Dictionary(rows.map { ($0.id, $0.place) }) { first, _ in first }).position
         let item = rows.remove(at: index)
-        let new = ShiftRule.Place(id: item.id, listID: move.toListID, position: end(of: move.toListID, in: rows))
+        let end = end(of: move.toListID, in: rows)
+        let new = ShiftRule.Place(id: item.id, listID: move.toListID, position: min(position ?? end, end))
         rows = shifting(rows, from: item.place, to: new)
         rows.append(item.moved(to: new.listID, at: new.position))
       case .reorderItem(let reorder):
@@ -1699,27 +1767,44 @@ private struct ReorderPatch: Codable {
   }
 }
 
-/// A move, as the journal keeps it: the `list_id` that it sends, with what the lists show until the server answers and
-/// what a refusal names. Only `list_id` is sent.
+/// A move, as the journal keeps it: the `list_id` that it sends, and the `position` of a drop at a point, with what the
+/// lists show until the server answers and what a refusal names. A drop keeps the item that the user dropped it
+/// beside, `after` or `before`, until the first send reads the place from it. Only `list_id` and `position` are sent.
+/// A row that an earlier version of the app wrote has no `position`, and goes to the end.
 private struct MovePatch: Codable {
   let listID: String
   let listName: String
   let fromListID: String
+  let position: Int?
+  let after: String?
+  let before: String?
 
   enum CodingKeys: String, CodingKey {
     case listID = "list_id"
     case listName
     case fromListID
+    case position
+    case after
+    case before
   }
 
   init(_ move: ItemMove) {
     listID = move.toListID
     listName = move.toListName
     fromListID = move.fromListID
+    position = move.position
+    switch move.neighbour {
+    case .after(let id): (after, before) = (id, nil)
+    case .before(let id): (after, before) = (nil, id)
+    case nil: (after, before) = (nil, nil)
+    }
   }
 
   func move(_ itemID: String) -> ItemMove {
-    ItemMove(itemID: itemID, fromListID: fromListID, toListID: listID, toListName: listName)
+    let neighbour: ItemNeighbour? = after.map(ItemNeighbour.after) ?? before.map(ItemNeighbour.before)
+    return ItemMove(
+      itemID: itemID, fromListID: fromListID, toListID: listID, toListName: listName,
+      position: position.map { max(0, $0) }, neighbour: neighbour)
   }
 }
 

@@ -190,8 +190,11 @@ extension SessionModel {
       try await client.deleteStoreLink(id, ofItem: itemID, key: change.key)
       return .none
     case .moveItem(let move):
-      // Only `list_id`: never a field that the user didn't change.
-      return .item(try await client.updateItem(move.itemID, ItemChanges(listID: move.toListID), key: change.key))
+      // Only `list_id`, and a drop's `position`: never a field that the user didn't change. `sendEach` has read a
+      // drop's place from its neighbour already.
+      return .item(
+        try await client.updateItem(
+          move.itemID, ItemChanges(listID: move.toListID, position: move.position), key: change.key))
     case .reorderItem(let reorder):
       // Only `position`, as for a move: never a field that the user didn't change. `sendEach` has read the place from
       // the neighbour already.

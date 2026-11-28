@@ -1,15 +1,16 @@
 import Foundation
 import WishboneAPI
 
-// Move to…: an item goes to the end of another list that the user can edit. See "A drag between lists is a move",
-// "Every drag has a way without dragging", "What the windows show after a drop" and "A page that goes away under a
-// window" in `docs/spec.md`, and Move to… in `docs/screens/item.md` and `docs/screens/list.md`.
+// Move to…, and a drop on another list: an item goes to the end of another list that the user can edit, or to the
+// point of a drop on its page. See "A drag between lists is a move", "Every drag has a way without dragging", "What
+// the windows show after a drop" and "A page that goes away under a window" in `docs/spec.md`, and Move to… in
+// `docs/screens/item.md` and `docs/screens/list.md`.
 //
-// **It is an unsent change.** The item shows at the end of the list picked at once, in every window, and a sync sends
-// it, now or when the instance answers: `PATCH /items/{id}` with only `list_id`, its own `Idempotency-Key`, and no
-// `If-Match`, so someone else's edit never blocks it. When the server accepts it, the copy takes the returned item and
-// applies the server's shift rule (`ShiftRule`). A refusal (403 `cannot_edit_target_list`, or 404) rolls it back in
-// every window, and shows once.
+// **It is an unsent change.** The item shows at the end of the list picked, or at the drop point, at once, in every
+// window, and a sync sends it, now or when the instance answers: `PATCH /items/{id}` with only `list_id` (and a
+// drop's `position`), its own `Idempotency-Key`, and no `If-Match`, so someone else's edit never blocks it. When the
+// server accepts it, the copy takes the returned item and applies the server's shift rule (`ShiftRule`). A refusal
+// (403 `cannot_edit_target_list`, or 404) rolls it back in every window, and shows once.
 //
 // **No word about gifts.** Nothing here reads the item's gifts, and nothing asks first: a warning would show a
 // recipient that the item is claimed. The server's open gifts follow the item, and the next pull brings them.
@@ -68,9 +69,14 @@ extension SessionModel {
     return AddTo(yourLists: yours, children: children)
   }
 
-  /// Move to…: moves the item to the end of the list, as an unsent change. It shows there at once, in every window,
-  /// and a page that shows the item stays, with the new list's name. It asks nothing first, and says nothing about
-  /// gifts.
+  /// Move to…, and a drop on another list: moves the item to the end of the list, or beside `neighbour`, an item on
+  /// that list, as an unsent change. It shows there at once, in every window, and a page that shows the item stays,
+  /// with the new list's name. It asks nothing first, and says nothing about gifts.
+  ///
+  /// Move to… and a drop on a list's row give no neighbour. A drop at a point on a list's page gives the item that
+  /// the user dropped it beside, as the page drew the items. The change keeps it, and the place that the list shows
+  /// now, and the first send reads the place from the neighbour again, as a reorder's does (see `reorderItem`). A
+  /// neighbour that isn't on the list moves the item to the end.
   ///
   /// A sync sends it. When the server refuses it in that sync while `window` is in the foreground, the refusal shows
   /// there at once, in the window that moved the item. Otherwise it shows as every late refusal does. It returns when
@@ -78,13 +84,21 @@ extension SessionModel {
   ///
   /// It does nothing for an item that the copy doesn't hold, that the user can't edit, or that is on the list
   /// already, and for a list that Move to… doesn't offer.
-  public func moveItem(_ id: String, toList listID: String, from window: UUID? = nil) async {
+  public func moveItem(
+    _ id: String, toList listID: String, beside neighbour: ItemNeighbour? = nil, from window: UUID? = nil
+  ) async {
     // A list that New list made may be named by its stand-in ID, which the server's ID has replaced since.
     let listID = serverID(of: listID)
     guard let item = item(id: id), item.listID != listID,
       let target = moveTargets(ofItem: id)?.targets.first(where: { $0.id == listID })
     else { return }
-    let move = ItemMove(itemID: item.id, fromListID: item.listID, toListID: listID, toListName: target.list.name)
+    // The neighbour, by the server's ID, and the place beside it, as the list shows it now.
+    let beside = neighbour.flatMap { neighbour in
+      items(onList: listID).first { $0.id == serverID(of: neighbour.itemID) }.map { (neighbour.naming($0.id), $0) }
+    }
+    let move = ItemMove(
+      itemID: item.id, fromListID: item.listID, toListID: listID, toListName: target.list.name,
+      position: beside.map { $0.place(joiningAt: $1.position) }, neighbour: beside?.0)
     do {
       try await database.record([LocalDatabase.NewChange(.moveItem(move), title: item.title)])
     } catch {
@@ -124,11 +138,7 @@ extension SessionModel {
       let beside = items(onList: item.listID).first(where: { $0.id == serverID(of: neighbour.itemID) }),
       beside.id != item.id
     else { return }
-    let neighbour: ItemNeighbour =
-      switch neighbour {
-      case .after: .after(beside.id)
-      case .before: .before(beside.id)
-      }
+    let neighbour = neighbour.naming(beside.id)
     let position = neighbour.place(movingFrom: item.position, besideAt: beside.position)
     guard position != item.position else { return }
     do {
