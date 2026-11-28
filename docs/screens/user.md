@@ -77,6 +77,7 @@ Decided in the spec, some marked as drafts there: the For rows, "Deactivated", t
 
 | Where | Words |
 |---|---|
+| The toolbar's menu | "More" |
 | Birthday | "Birthday: March 4", "Turns 9 on March 4" |
 | No items, for a giver | "{name} hasn't added anything yet." |
 | No items, for someone who can edit | "Nothing here yet. Tap Add item to start the list." |

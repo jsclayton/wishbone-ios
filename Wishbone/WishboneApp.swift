@@ -44,6 +44,9 @@ struct WishboneApp: App {
         .environment(\.diagnostics, diagnostics)
         .environment(\.diagnosticsReporter, diagnostics.reporter)
         .environment(\.supportWishbone, support)
+        // Open in New Window, where the system allows several windows of the app. It is read as each window opens:
+        // at the app's start, UIKit doesn't know yet.
+        .environment(\.newWindow, .app)
         // Each window follows the storefront while it is open.
         .task { await support.follow() }
         .modifier(ScenePhaseBreadcrumbs(diagnostics: diagnostics.reporter))
