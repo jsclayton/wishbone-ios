@@ -719,7 +719,7 @@ In any window, on any device:
 - A target that the user can't edit refuses the drop and shows no highlight.
 - A list shown in another order than its own (for example, by price) takes no reorder, and a drop on it goes to the end.
 
-**For now** (John, 2026-11-28), drag ships in two steps. Until the second:
+**For now** (the maintainer, 2026-11-28), drag ships in two steps. Until the second:
 
 - A drop on another list's page goes to the end of that list (`list_id` only), as on its row. The drop point comes later: no SwiftUI drop API reached the app for a drop inside a page. Only the list's own reorder did.
 - An iPhone starts no item drag: its lists don't start one. Move to… and Reorder do the same work there.
