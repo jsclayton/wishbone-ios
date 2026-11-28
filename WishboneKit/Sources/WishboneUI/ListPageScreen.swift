@@ -15,9 +15,9 @@ import WishboneSession
 /// The other actions that change the list or its items come later.
 ///
 /// **Provisional.** Plain default: a system list. The name is the navigation title, the recipients and the
-/// description are the first section, and the items are rows with the image at the leading edge. Edit list and Sort
-/// are in the toolbar's menu, and Reorder is the toolbar's Edit button. Leave, Make {child} leave and Delete list are
-/// destructive rows in the last section, and each confirmation is an alert.
+/// description are the first section, and the items are rows with the image at the leading edge. Edit list, Sort and
+/// Open in New Window are in the toolbar's menu, and Reorder is the toolbar's Edit button. Leave, Make {child} leave
+/// and Delete list are destructive rows in the last section, and each confirmation is an alert.
 struct ListPageScreen: View {
   let page: ListPage
   let session: SessionModel
@@ -185,8 +185,11 @@ struct ListPageScreen: View {
     // toolbar declared again closes an open Sort, and the page's own body runs again at each sync that changes the
     // list.
     .background {
-      ListPageToolbar(canEdit: page.list.canEdit, offersReorder: offersReorder, sort: $sort, isEditing: $isEditing)
-        .equatable()
+      ListPageToolbar(
+        listID: page.list.id, canEdit: page.list.canEdit, offersReorder: offersReorder, sort: $sort,
+        isEditing: $isEditing
+      )
+      .equatable()
     }
     #if os(iOS)
       .environment(\.editMode, $editMode)
@@ -362,12 +365,13 @@ enum DeleteListWords {
 }
 
 /// The toolbar of a list's page: Reorder's Edit button, in List order from `can_edit`, and the menu, with Edit list,
-/// from `can_edit`, and Sort.
+/// from `can_edit`, Sort, and Open in New Window, where several windows are allowed.
 ///
 /// Its only inputs are what it shows. A sync that publishes a change to the list runs the page's body again, and a
 /// toolbar declared again under an open Sort closes Sort. This view's body runs again only when one of its inputs
 /// changed, so the toolbar is declared again only then.
 private struct ListPageToolbar: View {
+  let listID: String
   let canEdit: Bool
   let offersReorder: Bool
   @Binding var sort: ListSort
@@ -412,6 +416,7 @@ private struct ListPageToolbar: View {
               }
             }
             .pickerStyle(.menu)
+            OpenInNewWindowButton(page: .list(id: listID))
           } label: {
             Label {
               Text("More", bundle: #bundle)
@@ -425,10 +430,11 @@ private struct ListPageToolbar: View {
 }
 
 extension ListPageToolbar: @MainActor Equatable {
-  /// The same toolbar: the same Edit button, the same Edit list, and the same order chosen. The bindings are this
-  /// page's own state.
+  /// The same toolbar: the same list, the same Edit button, the same Edit list, and the same order chosen. The
+  /// bindings are this page's own state.
   static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.canEdit == rhs.canEdit && lhs.offersReorder == rhs.offersReorder && lhs.sort == rhs.sort
+    lhs.listID == rhs.listID && lhs.canEdit == rhs.canEdit && lhs.offersReorder == rhs.offersReorder
+      && lhs.sort == rhs.sort
   }
 }
 

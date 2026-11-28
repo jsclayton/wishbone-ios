@@ -137,6 +137,8 @@ private struct SidebarShortcuts: View {
           SidebarShortcut(name: list.name, systemImage: "list.bullet") { place.open(.list(id: list.id)) }
             // A drop of an item from another list moves it to the end of this one.
             .itemDropTarget(.listRow(listID: list.id), in: session)
+            // Open in New Window, and a drag to the edge of the screen, where several windows are allowed.
+            .opensInNewWindow(.list(id: list.id))
         }
       }
       SidebarShortcut(name: String(localized: "People", bundle: #bundle), systemImage: "person.2") {
@@ -155,6 +157,7 @@ private struct SidebarShortcuts: View {
           ) { place.open(.user(id: user.id)) }
           // A person can have several lists: the row takes no item.
           .itemDropTarget(.personRow, in: session)
+          .opensInNewWindow(.user(id: user.id))
         }
       }
     }

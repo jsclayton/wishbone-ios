@@ -14,6 +14,10 @@ public struct WindowRoot: View {
   /// The window's place, as it was saved. See "What a window remembers" in `docs/spec.md`.
   @SceneStorage("WindowPlace") private var saved: Data?
 
+  /// The page that the window was opened for, by Open in New Window or a row dropped at the edge of the screen,
+  /// until the tabs show it. See "Opening a window" in `docs/spec.md`.
+  @State private var opening: Page?
+
   public init() {}
 
   public var body: some View {
@@ -27,7 +31,7 @@ public struct WindowRoot: View {
             // In front of the tabs until the profile is confirmed, in every window.
             ProfileGateScreen(session: session, user: user)
           } else {
-            PlacedFrame(session: session, saved: saved) { saved = $0 }
+            PlacedFrame(session: session, saved: saved, opening: $opening) { saved = $0 }
           }
         }
         // Each time the window comes to the foreground, the session syncs. A session from an earlier launch shows
@@ -43,6 +47,11 @@ public struct WindowRoot: View {
       } else {
         SignedOutScreen()
       }
+    }
+    // A window that iOS opened for a page: the page shows on top of Home, once. The window saves its place from
+    // then on, so a restored window shows where it was, not the page again.
+    .onContinueUserActivity(Page.newWindowActivityType) { activity in
+      if let page = Page(newWindowActivity: activity) { opening = page }
     }
     .onChange(of: device.session == nil) {
       // A place is of one session. A window that sees the device sign out keeps none, so the next session starts
@@ -70,18 +79,21 @@ public struct WindowRoot: View {
   }
 }
 
-/// The tabs, at the window's place. The place starts as the window saved it, and each change is saved.
+/// The tabs, at the window's place. The place starts as the window saved it, and each change is saved. A window
+/// opened for a page starts again with that page on top of Home.
 ///
 /// Each place that the window opens leaves a breadcrumb of its kind, never of what it shows.
 private struct PlacedFrame: View {
   @Environment(\.diagnosticsReporter) private var diagnostics
   private let session: SessionModel
   private let save: (Data) -> Void
+  @Binding private var opening: Page?
   @State private var place: WindowPlace
 
-  init(session: SessionModel, saved: Data?, save: @escaping (Data) -> Void) {
+  init(session: SessionModel, saved: Data?, opening: Binding<Page?>, save: @escaping (Data) -> Void) {
     self.session = session
     self.save = save
+    _opening = opening
     place = WindowPlace(restoring: saved, for: session.session) { $0.content(in: session) != .notFound }
   }
 
@@ -98,6 +110,13 @@ private struct PlacedFrame: View {
       // has them. See `StandIn`.
       .onChange(of: session.replacedStandIns, initial: true) { _, standIns in
         place.replaceStandIns(standIns)
+      }
+      // The page that the window was opened for, on top of Home, with Lists and Gifts at their first screens. A
+      // page whose thing is gone shows the "not found" page there, as a link from outside does.
+      .onChange(of: opening, initial: true) { _, page in
+        guard let page else { return }
+        place = WindowPlace(opening: page)
+        opening = nil
       }
   }
 }

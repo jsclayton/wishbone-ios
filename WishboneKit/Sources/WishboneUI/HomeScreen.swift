@@ -66,6 +66,9 @@ struct HomeScreen: View {
                 avatar(of: user)
                 name(of: user)
               }
+              // Open in New Window, and a drag to the edge of the screen, where several windows are allowed. A
+              // person is never a drop target for an item.
+              .opensInNewWindow(.user(id: user.id))
             }
           }
           .padding(.vertical, 8)

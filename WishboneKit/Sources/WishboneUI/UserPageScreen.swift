@@ -69,6 +69,12 @@ struct UserPageScreen: View {
     #if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
     #endif
+    // The toolbar comes from a view of its own, whose body runs again only when what it shows changes, as on a list's
+    // page: the page's own body runs again at each sync that changes the user.
+    .background {
+      UserPageToolbar(userID: page.user.id)
+        .equatable()
+    }
   }
 
   /// The items part with no items. For a viewer who can edit the list, it points to Add item.
@@ -80,6 +86,42 @@ struct UserPageScreen: View {
         Text("\(page.user.name) hasn't added anything yet.", bundle: #bundle)
       }
     }
+  }
+}
+
+/// The toolbar of a user's page: the menu, with Open in New Window, where several windows are allowed. With nothing in
+/// it, there is no menu.
+///
+/// Its only input is the user. It reads nothing of the session, so a sync never declares the toolbar again under an
+/// open menu.
+///
+/// **Provisional.** Plain default: the system's menu button, as on a list's page.
+private struct UserPageToolbar: View, @MainActor Equatable {
+  let userID: String
+  @Environment(\.newWindow) private var newWindow
+
+  var body: some View {
+    Color.clear
+      .accessibilityHidden(true)
+      .toolbar {
+        if newWindow.offers(.user(id: userID)) {
+          ToolbarItem(placement: .primaryAction) {
+            Menu {
+              OpenInNewWindowButton(page: .user(id: userID))
+            } label: {
+              Label {
+                Text("More", bundle: #bundle)
+              } icon: {
+                Image(systemName: "ellipsis")
+              }
+            }
+          }
+        }
+      }
+  }
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.userID == rhs.userID
   }
 }
 

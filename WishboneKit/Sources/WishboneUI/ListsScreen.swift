@@ -84,6 +84,8 @@ struct ListsScreen: View {
       }
       // A drop of an item from another list moves it to the end of this one.
       .itemDropTarget(.listRow(listID: list.id), in: session)
+      // Open in New Window, and a drag to the edge of the screen, where several windows are allowed.
+      .opensInNewWindow(.list(id: list.id))
     }
   }
 }

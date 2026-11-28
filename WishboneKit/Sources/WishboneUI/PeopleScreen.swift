@@ -31,6 +31,8 @@ struct PeopleScreen: View {
             NavigationLink(value: Page.user(id: user.id)) {
               PeopleRow(user: user)
             }
+            // Open in New Window, and a drag to the edge of the screen, where several windows are allowed.
+            .opensInNewWindow(.user(id: user.id))
           }
         } header: {
           PartHeading(part: part)
