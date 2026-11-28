@@ -54,6 +54,9 @@ struct ListPageScreen: View {
   /// Whether the Invite sheet shows.
   @State private var isInviting = false
 
+  /// The reorders, for the haptic of each drop.
+  @State private var reorders = 0
+
   var body: some View {
     List {
       let invitations = session.pendingInvitations(toList: page.list.id)
@@ -82,6 +85,8 @@ struct ListPageScreen: View {
         ForEach(items) { item in
           ItemRowLink(item: item, tileUserID: page.list.recipientIDs.first ?? "", session: session, pages: $pages)
         }
+        // Reorder: the system's edit mode, with handles and the accessibility actions to move up and down, and a drag
+        // of a row to a new place outside it.
         .onMove(perform: offersReorder ? { reorder(items, from: $0, to: $1) } : nil)
         // In edit mode, the system disables the row, so it shows only outside it: edit mode is for Reorder.
         if page.list.canEdit && !isReordering {
@@ -125,6 +130,10 @@ struct ListPageScreen: View {
         }
       }
     }
+    // The item rows are the source of a drag of an item, and the page is the target of one from another list.
+    .itemDragContainer(in: session)
+    .itemDropTarget(page: .listPage(listID: page.list.id, sort: sort), in: session)
+    .sensoryFeedback(.impact, trigger: reorders)
     .cantReachLine(of: session)
     .sheet(isPresented: $isEditing) {
       EditListSheet(list: page.list, session: session)
@@ -203,14 +212,21 @@ extension ListPageScreen {
     #endif
   }
 
-  /// Reorder: the item goes beside the item that it was dropped next to, among the items as the page drew them, as an
-  /// unsent change. The system's edit mode moves one item at a time.
+  /// Reorder, and a drag of a row to a new place: the item goes beside the item that it was dropped next to, among the
+  /// items as the page drew them, as an unsent change, with the haptic of a drop. The drop's decision is the one of
+  /// every drop of an item (`ItemDrop`). The system's edit mode moves one item at a time.
   private func reorder(_ items: [UserPage.Item], from source: IndexSet, to destination: Int) {
     guard let index = source.first, items.indices.contains(index),
-      let neighbour = ItemNeighbour(movingFrom: index, to: destination, in: items.map(\.id))
+      let reference = ItemReference(item: items[index].id, in: session)
     else { return }
-    let id = items[index].id
-    Task { await session.reorderItem(id, beside: neighbour, from: window) }
+    let shown = items.map(\.id)
+    let point = shown.indices.contains(destination) ? shown[destination] : nil
+    guard
+      let drop = ItemDrop.drop(
+        [reference], on: .listPage(listID: page.list.id, sort: sort), before: point, shown: shown, in: session)
+    else { return }
+    reorders += 1
+    Task { await drop.make(in: session, from: window) }
   }
 
   /// A row for Leave, or for Make {child} leave. Its label names the list, and the child. It asks for a
