@@ -431,6 +431,26 @@ So the app ran 0.1 seconds before `terminate()`, and hadn't gone before it. In X
 - What shows: after each run of the journeys, a line names this flake and how many time-outs the journeys waited past, then a line for each with the journey, its step and how long the record took. In the run in the four settings, the journey tells the settings helper. The double-length run has no helper, so the gate reads the journey's line from that run's log. The journey's log, in every run, has the line `XCTest's <activation|termination> of the app timed out on its record of the app's state, in <journey>: the record said so after <N> s.` Each one is a sighting: name its run, its attempt and its line in the hand-off.
 - What stays red: a record that doesn't catch up within 180 seconds of the call, which fails with `XCTest's record of the app's state didn't say <Running Foreground|Not Running> within 180 seconds of the <activation|termination>.`, and has the line `… the record didn't say so within <N> s.` Any other failure in `activate()` or `terminate()`, or anywhere else, fails as before. The other journeys still end the app with a plain `terminate()`, so the same time-out there stays red.
 
+**Safari's launch cancels the page's load on a busy machine.** Signature: `ShareExtensionJourney/testAddFromTheShareExtension()` fails with `Safari didn't show the page.` after 60 seconds, with Safari in the foreground. Safari shows its Start Page, or a blank page, with the address `127.0.0.1`, and the tab in the UI hierarchy says `IsPageLoaded=false`. Seen on 2026-11-28 on CI in run 46083952515 attempt 1 (journeys-3), in the run in the four settings, where Safari launched for the first time on the simulator. A re-run of the job passed. Seen again on 2026-11-28 in a local `just gate` on a busy Mac, in the double-length run: the recording's last frame shows Safari on `127.0.0.1` with a blank page. The run in the four settings had launched Safari on the same simulator before, and ended it. That run's result bundle wasn't kept, so its log wasn't read. A re-run passed.
+
+The result bundle has the simulator's system log. Its words read only with the string cache of the same runtime: copy `uuidtext/dsc/C54AD6FA9FF23EDB9C8A53A82682D342` from a simulator of iOS 27.2 (24B8117) on a Mac into the archive's `dsc` folder. What it shows, in UTC:
+
+| Time | What happened |
+|---|---|
+| 00:03:26.4 | The journey opens the store's page. Safari launches, for the first time on this simulator |
+| 00:03:36.1 | Safari takes the page as a new tab, and asks WebKit to load it |
+| 00:03:45.8 | After a slow start of WebKit's processes, the network process asks the journey's store for the page |
+| 00:03:46.1 | The store answers `200`, `text/html`, 428 bytes, 292 ms after the request. Safari decides to show it |
+| 00:03:48.8 | Safari: `Reloading non-hibernated tabs due to web content filter change`. It stops the load, which fails with WebKit's error 102, and reloads the tab |
+| 00:03:49.6 | The same again. Neither reload sends a request: the tab never committed a page, so it has nothing to load again |
+| 00:04:30 | The journey's 60 seconds end, with no other request for the page |
+
+So the store answered, and Safari threw the page away. As it launches, Safari reads its content filter's settings late, and reloads every tab when they come. A tab whose load is still in flight then loses it. On a fast machine the page has loaded by then, and the reload loads it again. On this runner, WebKit's processes took 2 to 5 seconds each to launch, and the load came 19 seconds after Safari's launch, at the same time as the filter's change. The journey ends Safari, so each run of the journeys launches it again: the second sighting, at Safari's second launch, suggests that the reload isn't only the first launch's, though its log wasn't read.
+
+- What the gate does: when Safari shows no title 60 seconds after it came to the front, and the store has a read of the page, the journey opens the page again, at most once, and waits 60 seconds more. By then, Safari's launch is over. The double-length run does the same.
+- What shows: after each run of the journeys, a line names this flake and how many pages were opened again, then a line for each with the journey, its try and how many times Safari asked for the page. In the run in the four settings, the journey tells the settings helper (`/page-retries`). The double-length run has no helper, so the gate reads the journey's line from that run's log. The journey's log, in every run, has the line `Safari didn't show the store's page: Safari asked the store for the page once, and shows no page. The journey opens the page again (1 of 1).` Each retry is a sighting: name its run, its attempt and its line in the hand-off.
+- What stays red: a page that Safari never asked the store for, which fails at once with `Safari didn't show the store's page, and never asked the store for it.`: a retry would hide that. A page that doesn't show after it was opened again fails with `Safari didn't show the store's page: … It happened 2 times in a row.`
+
 ### Seen on CI, not retried
 
 These failures came on CI, and the gate doesn't retry them. Each one stays red. Each sighting is counted, so that a retry can be named when the evidence holds.

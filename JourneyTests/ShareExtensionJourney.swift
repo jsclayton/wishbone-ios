@@ -47,7 +47,7 @@ nonisolated final class ShareExtensionJourney: JourneyTestCase {
     XCUIDevice.shared.system.open(page.url)
     XCTAssertTrue(
       safari.wait(for: .runningForeground, timeout: Self.stateRecordTimeout), "Safari didn't open the store's page.")
-    XCTAssertTrue(safari.staticTexts[page.title].waitForExistence(timeout: 60), "Safari didn't show the page.")
+    try await showPage(page, in: safari)
     let menu = safari.buttons["MoreMenuButton"]
     XCTAssertTrue(menu.waitForExistence(timeout: 30), "Safari has no page menu.")
     menu.tap()
@@ -89,6 +89,36 @@ nonisolated final class ShareExtensionJourney: JourneyTestCase {
     try await attachScreenshot(of: app, named: "The list with the item from the share extension")
     app.terminate()
     safari.terminate()
+  }
+
+  /// How many times the journey opens the store's page again, when Safari asked the store for it and shows no page.
+  static let pageRetryLimit = 1
+
+  /// Waits for Safari to show the store's page, by its title. On a busy machine, Safari's launch can cancel the page's
+  /// load after the store answered it, and Safari's own reload then sends no request. So when Safari asked the
+  /// store for the page and shows no title after 60 seconds, the journey opens the page again, at most
+  /// `pageRetryLimit` times. A page that Safari never asked for fails at once: a retry would hide it. See the named
+  /// flake "Safari's launch cancels the page's load on a busy machine" in `docs/development.md`.
+  @MainActor
+  private func showPage(_ page: StorePage, in safari: XCUIApplication) async throws {
+    let title = safari.staticTexts[page.title]
+    var tries = 0
+    while !title.waitForExistence(timeout: 60) {
+      tries += 1
+      let reads = page.reads
+      guard reads > 0 else {
+        throw AuditError("Safari didn't show the store's page, and never asked the store for it.")
+      }
+      let asked = "Safari asked the store for the page \(reads == 1 ? "once" : "\(reads) times"), and shows no page"
+      guard tries <= Self.pageRetryLimit else {
+        throw AuditError("Safari didn't show the store's page: \(asked). It happened \(tries) times in a row.")
+      }
+      print(
+        "Safari didn't show the store's page: \(asked). The journey opens the page again "
+          + "(\(tries) of \(Self.pageRetryLimit)).")
+      await Audit.reportRetry("ShareExtensionJourney, try \(tries): \(asked).", at: "page-retries")
+      XCUIDevice.shared.system.open(page.url)
+    }
   }
 
   /// Brings the app back to the front after the share. `activate()` waits at most 60 seconds for XCTest's record of

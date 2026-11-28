@@ -19,7 +19,10 @@ import {
   dragRetryLines,
   loggedStateRecordLags,
   loggedDragRetries,
+  loggedPageRetries,
   loggedSortRetries,
+  pageFlake,
+  pageRetryLines,
   sortFlake,
   sortRetryLines,
   lostElementFlake,
@@ -1233,6 +1236,59 @@ test("a run with no helper names each time-out waited past from its log, as the 
     "ClaimJourney, its termination: the record didn't say so within 241 s",
   ]);
   assert.deepEqual(loggedStateRecordLags(''), []);
+});
+
+test("the settings helper remembers each page that a journey opened again, apart from the record's lags", async (t) => {
+  const { applier, ran } = fakeSimulator();
+  const helper = await startSettingsHelper((setting, options) => applier.apply(setting, options));
+  t.after(() => helper.close());
+  const post = (body, method = 'POST') => fetch(`${helper.address}/page-retries`, { method, body });
+  assert.deepEqual(helper.pageRetries(), []);
+  const sighting = 'ShareExtensionJourney, try 1: Safari asked the store for the page once, and shows no page.';
+  assert.equal((await post(sighting)).status, 204);
+  assert.deepEqual(helper.pageRetries(), [sighting]);
+  const empty = await post('');
+  assert.equal(empty.status, 400);
+  assert.equal(await empty.text(), 'the journey, its try and what Safari asked for, as the body');
+  assert.equal((await post(undefined, 'GET')).status, 404);
+  assert.equal(helper.pageRetries().length, 1);
+  assert.deepEqual(helper.stateRecordLags(), []);
+  assert.deepEqual(ran, []);
+  assert.deepEqual(helper.screens(), []);
+});
+
+test('the line after the journeys names each page opened again, with what Safari asked for, and the flake', () => {
+  assert.deepEqual(pageRetryLines([]), []);
+  assert.deepEqual(pageRetryLines(['ShareExtensionJourney, try 1: Safari asked the store for the page once, and shows no page.']), [
+    `  The journeys opened 1 page again, because Safari asked for it and showed no page (the named flake "${pageFlake}"):`,
+    '    ShareExtensionJourney, try 1: Safari asked the store for the page once, and shows no page.',
+  ]);
+  assert.match(pageRetryLines(['a', 'b'])[0], /opened 2 pages again/);
+});
+
+test("a run with no helper names each page opened again from its log, as the helper's line does", () => {
+  const journey = readFileSync(new URL('../../JourneyTests/ShareExtensionJourney.swift', import.meta.url), 'utf8');
+  // The journey's own words, as its log has them.
+  assert.match(journey, /"Safari didn't show the store's page: \\\(asked\)\. The journey opens the page again "\n\s*\+ "\(\\\(tries\) of \\\(Self\.pageRetryLimit\)\)\."/);
+  assert.match(journey, /"Safari asked the store for the page \\\(reads == 1 \? "once" : "\\\(reads\) times"\), and shows no page"/);
+  const log = [
+    '    t =    76.82s     Checking existence of `"A kite to share 6572c5b4" StaticText`',
+    "Safari didn't show the store's page: Safari asked the store for the page once, and shows no page. The journey opens the page again (1 of 1).",
+  ].join('\n');
+  assert.deepEqual(loggedPageRetries(log), ['ShareExtensionJourney, try 1: Safari asked the store for the page once, and shows no page.']);
+  assert.deepEqual(loggedPageRetries(''), []);
+});
+
+test("the share extension's journey opens the page again once, only for a page Safari asked for, and tells the helper", () => {
+  const journey = readFileSync(new URL('../../JourneyTests/ShareExtensionJourney.swift', import.meta.url), 'utf8');
+  const docs = readFileSync(new URL('../../docs/development.md', import.meta.url), 'utf8');
+  assert.match(journey, /static let pageRetryLimit = 1\n/);
+  assert.match(journey, /while !title\.waitForExistence\(timeout: 60\) \{/);
+  // A page that Safari never asked for fails at once, before any retry.
+  assert.match(journey, /guard reads > 0 else \{\n\s*throw AuditError\("Safari didn't show the store's page, and never asked the store for it\."\)/);
+  assert.match(journey, /guard tries <= Self\.pageRetryLimit else \{\n\s*throw AuditError\(".*It happened \\\(tries\) times in a row\."\)/);
+  assert.match(journey, /Audit\.reportRetry\("ShareExtensionJourney, try \\\(tries\): \\\(asked\)\.", at: "page-retries"\)\n\s*XCUIDevice\.shared\.system\.open\(page\.url\)/);
+  assert.ok(docs.includes(`**${pageFlake[0].toUpperCase()}${pageFlake.slice(1)}.**`));
 });
 
 test('the gate allows known issues only for the lagging record, in the two journeys that wait past it, by the flake\'s name', () => {
