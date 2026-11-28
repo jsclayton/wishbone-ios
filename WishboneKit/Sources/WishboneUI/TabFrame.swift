@@ -135,6 +135,8 @@ private struct SidebarShortcuts: View {
         SidebarHeading(words: String(localized: "Your lists", bundle: #bundle))
         ForEach(session.yourLists) { list in
           SidebarShortcut(name: list.name, systemImage: "list.bullet") { place.open(.list(id: list.id)) }
+            // A drop of an item from another list moves it to the end of this one.
+            .itemDropTarget(.listRow(listID: list.id), in: session)
         }
       }
       SidebarShortcut(name: String(localized: "People", bundle: #bundle), systemImage: "person.2") {
@@ -151,6 +153,8 @@ private struct SidebarShortcuts: View {
             name: user.name, systemImage: "person.crop.circle",
             detail: user.isDeactivated ? String(localized: "Deactivated", bundle: #bundle) : nil
           ) { place.open(.user(id: user.id)) }
+          // A person can have several lists: the row takes no item.
+          .itemDropTarget(.personRow, in: session)
         }
       }
     }

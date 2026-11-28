@@ -82,6 +82,8 @@ struct ListsScreen: View {
       NavigationLink(value: Page.list(id: list.id)) {
         ListsRow(list: list, recipients: list.recipientIDs.compactMap { session.user(id: $0) })
       }
+      // A drop of an item from another list moves it to the end of this one.
+      .itemDropTarget(.listRow(listID: list.id), in: session)
     }
   }
 }

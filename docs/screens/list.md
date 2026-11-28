@@ -57,7 +57,7 @@ A sheet with the users that the user can invite, with names and avatars, by name
 - **Narrow and wide:** one column of readable width.
 - **Several windows:** the list's row and the page have Open in New Window. A drop shows at once in every window that shows either list.
 - **A drop target**, when the viewer can edit the list:
-  - An item from another list that the viewer can edit lands at the drop point. This is a move.
+  - An item from another list that the viewer can edit lands at the drop point. This is a move. For now it goes to the end of the list (see [Where an item can land](../spec.md#where-an-item-can-land)).
   - An item from this list is a reorder, in List order only.
   - One link, text, or image from another app opens the add form filled in, with this list set.
   - Anything else is refused, with no highlight. A second item can't join a drag.

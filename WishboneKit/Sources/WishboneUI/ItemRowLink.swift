@@ -51,6 +51,9 @@ struct ItemRowLink: View {
       }
       .accessibilityElement(children: .combine)
     }
+    // A drag within the app moves the item, from a list that the user can edit. The list of rows is the drag's
+    // container (`View.itemDragContainer(in:)`). See `ItemDrag.swift`.
+    .draggable(containerItemID: item.id)
     .contextMenu {
       if offersClaim {
         claimButton
