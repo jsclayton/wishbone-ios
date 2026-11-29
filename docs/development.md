@@ -479,6 +479,11 @@ Why it isn't retried: a run of the journeys again would be safe, as no code of t
 
 To read the next sighting: in the crash report, look at the main thread's frames under `XCUIInitializeForUITesting`. Export the result bundle's diagnostics (`xcrun xcresulttool export diagnostics --path <bundle> --output-path <folder>`), and read the simulator's `system.logarchive` with `log show --archive`: the runner's last line, the largest gap between lines, and the processes with the most lines.
 
+**A journey's short wait ends before XCTest's query of the app answers.** Signature: a wait for an element's state fails with the journey's own words, while the screen recording shows the app in that state, and the log shows one `Find` of the element at the wait's start and nothing more until the wait ends. Seen on 2026-11-27 on CI in run 45984048541 attempt 1, in `ClaimJourney/testClaim()` (`The toggle didn't show the gift bought.`): the tap landed on the switch, above the tab bar, and the recording shows the switch on and the row "Bought" within about 0.4 seconds. XCTest's one query of the switch didn't answer in the journey's 10 seconds. The query was too short for XCTest's own time-out, so the result bundle has no spindump, and it doesn't show whether the runner stalled.
+
+- What changed: the Claim journey waits up to 120 seconds for the toggle to read as on, longer than XCTest takes to give up on a query, so a slow query ends in XCTest's own time-out above. When the wait still ends, the journey reads the server once, attaches a screenshot named `Giving after the bought toggle`, and fails with `The toggle didn't show the gift bought in 120 seconds.` and whether the server has the gift bought.
+- What stays red: all of it. No step is made again.
+
 ### CI
 
 - On each pull request and each push to `main`, GitHub Actions runs only the fast checks: the docs check, and `just lint` (`swift-format`, actionlint, shellcheck, and the gate's own tests). The list of jobs is in [`workflow.md`](workflow.md#ci).
