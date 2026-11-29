@@ -57,10 +57,11 @@ A sheet with the users that the user can invite, with names and avatars, by name
 - **Narrow and wide:** one column of readable width.
 - **Several windows:** the list's row and the page have Open in New Window. A drop shows at once in every window that shows either list.
 - **A drop target**, when the viewer can edit the list:
-  - An item from another list that the viewer can edit lands at the drop point. This is a move. For now it goes to the end of the list (see [Where an item can land](../spec.md#where-an-item-can-land)).
+  - An item from another list that the viewer can edit lands at the drop point. This is a move. A drop on the top half of an item's row lands before that item, and a drop on its bottom half lands after it. A drop anywhere else on the page lands at the end. In another order than List order, every drop lands at the end (see [Where an item can land](../spec.md#where-an-item-can-land)).
   - An item from this list is a reorder, in List order only.
   - One link, text, or image from another app opens the add form filled in, with this list set.
   - Anything else is refused, with no highlight. A second item can't join a drag.
+- **Dragging an item,** in every window: a long press on an item's row opens its context menu, and a move of the finger then lifts the row into a drag.
 - **Dragging out:** any item can be dragged to another app. It carries its first store link and its title, and nothing else (see [Dragging an item out to another app](../spec.md#dragging-an-item-out-to-another-app)).
 
 ## Actions

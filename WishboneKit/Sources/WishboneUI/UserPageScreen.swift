@@ -17,8 +17,14 @@ struct UserPageScreen: View {
   /// The window's pages on this tab: an item's row pushes its page.
   @Binding var pages: [Page]
 
+  /// The list's selection, which stays empty: no row can be selected. The list takes it only so that the items'
+  /// context menu shows (`View.itemRowMenus(in:)`).
+  @State private var noSelection: ItemRowTag?
+
   var body: some View {
-    List {
+    // The list takes a selection only so that the items' context menu shows: no row can be selected
+    // (`View.itemRowMenus(in:)`).
+    List(selection: $noSelection) {
       Section {
         Header(page: page)
         if let notice = page.notice {
@@ -42,7 +48,9 @@ struct UserPageScreen: View {
           }
           ForEach(page.items) { item in
             ItemRowLink(
-              item: item, tileUserID: list.recipientIDs.first ?? page.user.id, session: session, pages: $pages)
+              item: item, tileUserID: list.recipientIDs.first ?? page.user.id, session: session, pages: $pages
+            )
+            .tag(ItemRowTag(itemID: item.id))
           }
           if list.canEdit {
             AddItemRow(session: session, listID: list.id)
@@ -63,6 +71,7 @@ struct UserPageScreen: View {
     }
     // The item rows are the source of a drag of an item. The page takes no drop yet: see "Where an item can land" in
     // `docs/spec.md`.
+    .itemRowMenus(in: session)
     .itemDragContainer(in: session)
     .cantReachLine(of: session)
     .navigationTitle(Text(page.user.name))

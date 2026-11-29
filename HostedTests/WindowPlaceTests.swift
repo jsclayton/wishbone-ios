@@ -115,6 +115,29 @@ struct WindowPlaceTests {
     #expect(place[pagesOn: .home] == [.people, .user(id: "8")])
   }
 
+  @Test(
+    """
+    A push of the page that is on top already is dropped, one push at a time or both at once. A page further down \
+    can be pushed again, and Back still pops
+    """
+  )
+  func samePageOnTopIsPushedOnce() {
+    var place = WindowPlace()
+    place[pagesOn: .lists] = [.list(id: "3")]
+    place[pagesOn: .lists].append(.item(id: "7"))
+    place[pagesOn: .lists].append(.item(id: "7"))
+    #expect(place[pagesOn: .lists] == [.list(id: "3"), .item(id: "7")])
+    place[pagesOn: .lists] = [.list(id: "3"), .item(id: "7"), .item(id: "8"), .item(id: "8")]
+    #expect(place[pagesOn: .lists] == [.list(id: "3"), .item(id: "7"), .item(id: "8")])
+
+    // Another page, and a page that is further down, push as ever.
+    place[pagesOn: .lists].append(.list(id: "3"))
+    #expect(place[pagesOn: .lists] == [.list(id: "3"), .item(id: "7"), .item(id: "8"), .list(id: "3")])
+    // Back pops, and a restore keeps what it is given.
+    place[pagesOn: .lists].removeLast()
+    #expect(place[pagesOn: .lists] == [.list(id: "3"), .item(id: "7"), .item(id: "8")])
+  }
+
   @Test("A restored window has its tab and its pages, by ID")
   func restore() throws {
     var place = WindowPlace()

@@ -17,12 +17,7 @@ const minute = 60_000;
 // The tests that may be skipped, or may cancel themselves. Each entry is a test's name as the gate prints it
 // (`Module.Suite/function()`), with a comment that says why. A skipped or cancelled test that is not here fails
 // the gate.
-export const allowedSkips = [
-  // The drag journey runs only where the window has a sidebar, as on an iPad in landscape. On the gate's iPhone no
-  // screen shows an item and another list's row together, and the iPhone's lists start no item drag yet: see "Where an
-  // item can land" in docs/spec.md. The hosted ItemDragTests hold the drop's decisions in the gate.
-  'JourneyTests.DragJourney/testDrag()',
-];
+export const allowedSkips = [];
 
 // The tests that may pass with a known issue, and the one reason that each may give `XCTExpectFailure`. Each entry
 // is a test's name as the gate prints it, with a comment that says why. A known issue in any other test, or with

@@ -77,9 +77,20 @@ public struct WindowPlace: Equatable, Sendable {
 
   /// The pages pushed on the tab, from the first one pushed. The tab's navigation stack reads and writes them, so
   /// a push adds a page, and Back removes the last one.
+  ///
+  /// A push of the page that is on top already is dropped: a link in a list that takes a selection, as the list of a
+  /// list's page does for its items' context menu, pushes its page twice (`View.itemRowMenus(in:)`). No page links to
+  /// itself, so the second push is never the user's.
   public subscript(pagesOn tab: WindowTab) -> [Page] {
     get { pushed[tab] ?? [] }
-    set { pushed[tab] = newValue.isEmpty ? nil : newValue }
+    set {
+      let old = pushed[tab] ?? []
+      var pages = newValue
+      while pages.count > old.count, pages.count >= 2, pages[pages.count - 1] == pages[pages.count - 2] {
+        pages.removeLast()
+      }
+      pushed[tab] = pages.isEmpty ? nil : pages
+    }
   }
 
   /// A tap on a tab. To change the tab keeps the pages of each tab. A tap on the selected tab pops to its first

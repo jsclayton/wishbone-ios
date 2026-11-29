@@ -11,11 +11,12 @@ import WishboneSession
 //
 // **The drag is a reference.** It carries the item's ID with this session's instance and user, and no content: no
 // title, no claim state, no notes, no price. It is visible to this process only, so no other app reads it, and a drop
-// from another session is refused. A drop is always a move, never a copy: the session model's Move to…, to the end of
-// another list, or its Reorder. Nothing asks first, and nothing says anything about gifts.
+// from another session is refused. A drop is always a move, never a copy: the session model's Move to…, to the drop
+// point or the end of another list, or its Reorder. Nothing asks first, and nothing says anything about gifts.
 //
-// **Drag ships in two steps.** For now a drop on another list's page goes to the end of the list, as on its row, and
-// an iPhone, whose lists start no item drag, has none. See "Where an item can land" in `docs/spec.md`.
+// **A drop on a list's page lands at its point.** Each item's row is a target of its own: a drop on its top half lands
+// before its item, and on its bottom half after it. The rest of the page takes a drop at the end. A person's page takes
+// no drop yet. See "Where an item can land" in `docs/spec.md`.
 //
 // **A target that refuses shows no highlight.** The drag that is on its way is known to every window (`ItemDrags`), so
 // each target is a drop target only for a drag that it takes. It takes none from another session, of an item that the
@@ -115,8 +116,7 @@ extension SessionModel: ItemDropCopy {
 /// What a drop of an item does on a target, or whether the target takes the drag at all. Pure: the references in the
 /// drag, the target, and the copy in; the move or the reorder out.
 public enum ItemDrop: Equatable, Sendable {
-  /// A move to another list. A drop gives no neighbour, so the item goes to the end: the neighbour is for a drop at
-  /// the drop point, which is still to come.
+  /// A move to another list: beside the neighbour, an item on that list, or at the end with none.
   case move(itemID: String, toList: String, beside: ItemNeighbour?)
 
   /// A reorder on the item's own list, beside an item that the page shows.
@@ -159,10 +159,11 @@ public enum ItemDrop: Equatable, Sendable {
   /// What a drop of the drag on the target does. Nil when the target refuses it, and for a reorder that leaves the
   /// item where it is.
   ///
-  /// A drop from another list, on a list's page or on its row, goes to the end, with `list_id` only. A drop at the
-  /// drop point is still to come: see "Where an item can land" in `docs/spec.md`. A drop from the list itself is a
-  /// reorder: `point` is the item that the drop landed before, among `shown`, the IDs of the items that the page shows,
-  /// in its order, and nil is after the last of them.
+  /// `point` is the item that the drop landed before, among `shown`, the IDs of the items that the page shows, in its
+  /// order, and nil is after the last of them. A drop from another list on a list's page in List order lands there,
+  /// before that item, with `list_id` and the neighbour. After the last item, on a page in another order, and on a
+  /// list's row, it goes to the end, with `list_id` only. A drop from the list itself is a reorder, beside the item next
+  /// to the point. See "Where an item can land" in `docs/spec.md`.
   @MainActor
   public static func drop(
     _ references: [ItemReference], on target: Target, before point: String?, shown: [String],
@@ -178,7 +179,11 @@ public enum ItemDrop: Equatable, Sendable {
       let listID = copy.serverID(of: listID)
       let shown = shown.map(copy.serverID(of:))
       let point = point.flatMap { shown.firstIndex(of: copy.serverID(of: $0)) }
-      guard item.listID == listID else { return .move(itemID: item.id, toList: listID, beside: nil) }
+      guard item.listID == listID else {
+        // In List order, before the item at the drop point. After the last item, and in another order, at the end.
+        let neighbour = sort == .listOrder ? point.map { ItemNeighbour.before(shown[$0]) } : nil
+        return .move(itemID: item.id, toList: listID, beside: neighbour)
+      }
       guard sort == .listOrder, let index = shown.firstIndex(of: item.id),
         let neighbour = ItemNeighbour(movingFrom: index, to: point ?? shown.count, in: shown)
       else { return nil }
@@ -334,10 +339,11 @@ private struct ItemDropRow: ViewModifier {
 }
 
 extension View {
-  /// A list's page as the target of a drag from another list: the item goes to the end of the list, as on its row. A
-  /// person's page is no target yet: see "Where an item can land" in `docs/spec.md`. The page takes only a drag that it accepts, so a page that refuses it
-  /// shows no highlight. Each drop has the haptic of a drop. A drag from the list itself is a reorder, which the
-  /// page's `onMove` takes, where the list allows it.
+  /// A list's page as the target of a drag from another list, where no item's row takes it
+  /// (`View.itemDropPoint(onRow:of:shown:in:)`): the item goes to the end of the list, as on its row. A person's page
+  /// is no target yet: see "Where an item can land" in `docs/spec.md`. The page takes only a drag that it accepts, so a
+  /// page that refuses it shows no highlight. Each drop has the haptic of a drop. A drag from the list itself is a
+  /// reorder, which the page's `onMove` takes, where the list allows it.
   func itemDropTarget(page target: ItemDrop.Target, in session: SessionModel) -> some View {
     modifier(ItemDropPage(target: target, session: session))
   }
@@ -358,6 +364,67 @@ private struct ItemDropPage: ViewModifier {
         guard let drop = ItemDrop.drop(references, on: target, before: nil, shown: [], in: session) else { return }
         drops += 1
         Task { await drop.make(in: session, from: window) }
+      }
+      .sensoryFeedback(.impact, trigger: drops)
+  }
+}
+
+extension ItemDrop {
+  /// The drop point of a drop on an item's row: the item that the drop lands before, among `shown`, the IDs of the
+  /// items that the page shows, in its order. A drop on the top half of the row lands before its item, and one on the
+  /// bottom half before the next item, or after the last one (nil). `y` is the drop's place in the row, from its top,
+  /// and `height` the row's height.
+  public static func point(onRow itemID: String, at y: CGFloat, height: CGFloat, shown: [String]) -> String? {
+    guard y >= height / 2 else { return itemID }
+    guard let index = shown.firstIndex(of: itemID), shown.indices.contains(index + 1) else { return nil }
+    return shown[index + 1]
+  }
+}
+
+extension View {
+  /// An item's row on a list's page as the target of a drag from another list: the item lands at the drop point,
+  /// beside this row's item (`ItemDrop.point(onRow:at:height:shown:)`). The row takes only a drag that the page takes
+  /// as a move, so it refuses one that the page refuses, with no highlight, and leaves a drag from its own list to the
+  /// page's `onMove`. Each drop has the haptic of a drop.
+  func itemDropPoint(
+    onRow itemID: String, of target: ItemDrop.Target, shown: [String], in session: SessionModel
+  ) -> some View {
+    modifier(ItemDropPoint(itemID: itemID, target: target, shown: shown, session: session))
+  }
+}
+
+/// An item's row as the target of a drop at a point. See `View.itemDropPoint(onRow:of:shown:in:)`.
+///
+/// The drop's location is in the window's coordinate space, not the row's, so the row keeps its frame in the window
+/// and reads the drop's place in the row from it.
+private struct ItemDropPoint: ViewModifier {
+  let itemID: String
+  let target: ItemDrop.Target
+  let shown: [String]
+  let session: SessionModel
+  @Environment(\.itemDrags) private var drags
+  @Environment(\.foregroundWindow) private var window
+
+  /// The row's frame in the window.
+  @State private var frame = CGRect.zero
+  @State private var drops = 0
+
+  func body(content: Content) -> some View {
+    content
+      .onGeometryChange(for: CGRect.self) {
+        $0.frame(in: .global)
+      } action: {
+        frame = $0
+      }
+      .dropDestination(for: ItemReference.self, isEnabled: drags.takesAMove(onPage: target, in: session)) {
+        references, drop in
+        let point = ItemDrop.point(
+          onRow: itemID, at: drop.location.y - frame.minY, height: frame.height, shown: shown)
+        guard let made = ItemDrop.drop(references, on: target, before: point, shown: shown, in: session) else {
+          return
+        }
+        drops += 1
+        Task { await made.make(in: session, from: window) }
       }
       .sensoryFeedback(.impact, trigger: drops)
   }
