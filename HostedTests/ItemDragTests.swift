@@ -1,3 +1,4 @@
+import CoreTransferable
 import Foundation
 import Testing
 import UniformTypeIdentifiers
@@ -263,5 +264,84 @@ struct ItemDragTests {
     #expect(drags.dragged == [reference("b1")])
     #expect(drags.takes(on: .listRow(listID: "a"), in: copy))
     #expect(!drags.takes(on: row, in: copy))
+  }
+
+  // MARK: - 6. A drag out to another app
+
+  @Test(
+    """
+    Another app is offered only the item's first store link, as a URL, and its title, as text. The in-app reference \
+    is offered only inside the app, and only for an item that the user can drag within the app
+    """
+  )
+  func dragOut() async throws {
+    let link = try #require(URL(string: "https://cheap.example/kite"))
+    let reference = reference("a2")
+    let full = ItemDrag(id: "a2", reference: reference, out: ItemDragOut(link: link, title: "Kite"))
+
+    // The types, by who may read them. Another app, in the team or not, reads a URL and text only.
+    let all = ItemDrag.exportedContentTypes(visibility: .all)
+    #expect(all == [.url, .utf8PlainText])
+    #expect(ItemDrag.exportedContentTypes(visibility: .team) == all)
+    #expect(!all.contains(.wishboneItemReference))
+    #expect(ItemDrag.exportedContentTypes(visibility: .ownProcess) == [.wishboneItemReference] + all)
+
+    // What a drag holds, item by item, as the system's item provider has it: each type that the drag registers.
+    func registered(_ drag: ItemDrag) -> [String] {
+      let provider = NSItemProvider()
+      provider.register(drag)
+      return provider.registeredTypeIdentifiers
+    }
+    let types = (
+      reference: UTType.wishboneItemReference.identifier, url: UTType.url.identifier,
+      text: UTType.utf8PlainText.identifier
+    )
+    #expect(registered(full) == [types.reference, types.url, types.text])
+    // An item that the user can't drag within the app has no reference. With no store link, only the title.
+    let out = ItemDrag(id: "c1", reference: nil, out: ItemDragOut(link: link, title: "Kite"))
+    #expect(registered(out) == [types.url, types.text])
+    let titleOnly = ItemDrag(id: "c1", reference: nil, out: ItemDragOut(link: nil, title: "Mug"))
+    #expect(registered(titleOnly) == [types.text])
+
+    // What each type carries: the link, as the system archives a URL, the title, and the reference with its three
+    // fields only.
+    #expect(try await full.exported(as: .url) == (try await link.exported(as: .url)))
+    #expect(String(decoding: try await full.exported(as: .utf8PlainText), as: UTF8.self) == "Kite")
+    #expect(String(decoding: try await titleOnly.exported(as: .utf8PlainText), as: UTF8.self) == "Mug")
+    let data = try await full.exported(as: .wishboneItemReference)
+    #expect(try JSONDecoder().decode(ItemReference.self, from: data) == reference)
+    let encoded = try JSONSerialization.jsonObject(with: data) as? [String: String]
+    #expect(encoded == ["itemID": "a2", "instance": "https://wishbone.example", "userID": "me"])
+
+    // An in-app target reads the reference from the drag, as from a drag of the reference alone.
+    let provider = NSItemProvider()
+    provider.register(full)
+    #expect(try await load(ItemReference.self, from: provider) == reference)
+    #expect(try await load(URL.self, from: provider) == link)
+    #expect(try await load(String.self, from: provider) == "Kite")
+
+    // Another app loads the link and the title as the system's own classes.
+    #expect(try await object(NSURL.self, as: URL.self, from: provider) == link)
+    #expect(try await object(NSString.self, as: String.self, from: provider) == "Kite")
+  }
+
+  /// The object of the class that the item provider holds, as another app loads it, as its Swift value.
+  private func object<Value: Sendable>(
+    _ type: any NSItemProviderReading.Type, as value: Value.Type, from provider: NSItemProvider
+  ) async throws -> Value? {
+    try await withCheckedThrowingContinuation { continuation in
+      _ = provider.loadObject(ofClass: type) { object, error in
+        if let error { continuation.resume(throwing: error) } else { continuation.resume(returning: object as? Value) }
+      }
+    }
+  }
+
+  /// The value of the type that the item provider holds, as a drop target loads it.
+  private func load<Value: Transferable & Sendable>(_ type: Value.Type, from provider: NSItemProvider) async throws
+    -> Value
+  {
+    try await withCheckedThrowingContinuation { continuation in
+      _ = provider.loadTransferable(type: type) { continuation.resume(with: $0) }
+    }
   }
 }

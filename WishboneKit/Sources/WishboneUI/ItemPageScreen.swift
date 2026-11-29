@@ -42,7 +42,7 @@ struct ItemPageScreen: View {
       Section {
         ImagePager(images: page.images, tileUserID: page.list.recipientIDs.first ?? "")
           .listRowInsets(EdgeInsets())
-        TitleAndPrice(item: page.item)
+        TitleAndPrice(item: page.item, dragOut: page.dragOut)
       }
       Section {
         NavigationLink(value: Page.list(id: page.list.id)) {
@@ -303,14 +303,22 @@ private struct ImagePager: View {
 }
 
 /// The title as large text, and the price or the range under it.
+///
+/// The title can be dragged to another app, with the item's first store link and its title (`ItemDrag`). It has no
+/// in-app reference: the page is no source of a move, and every in-app target refuses the drag. Copy link, in the
+/// toolbar's menu, is the way to take the link without a drag.
 private struct TitleAndPrice: View {
   let item: ItemRow
+
+  /// What a drag of the title carries to another app.
+  let dragOut: ItemDragOut
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(item.title)
         .font(.title2.weight(.bold))
         .accessibilityAddTraits(.isHeader)
+        .draggable(ItemDrag(id: item.id, reference: nil, out: dragOut))
       if let price = PriceWords.page(
         priceMinor: item.priceMinor, topPriceMinor: item.topPriceMinor, currency: item.currency)
       {

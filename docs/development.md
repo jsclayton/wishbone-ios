@@ -250,7 +250,8 @@ To move the pin:
 
 - One suite, at the session model's seam. Its fixture user is both a recipient (others have claimed items on their lists) and a giver (open gifts with notes and from labels).
 - It builds every system surface's payload from the synced copy: the widget's file, the reminders, an item dragged out, and the share extension's target lists.
-- The in-app reference of an item's drag is in `WishboneUI`, which the package's tests on macOS can't build. The hosted `ItemDragTests` hold its fields to an allow list exactly (the item's ID, the instance, the user), and hold that it is visible to the app's own process only.
+- An item dragged out to another app is its first store link in the viewer's order and its title (`ItemDragOut`). The suite holds those two fields to an allow list, and holds that they hold no claim state, notes, price, value from the gifts, or the instance's address.
+- The drag itself, and its in-app reference, are in `WishboneUI`, which the package's tests on macOS can't build. The hosted `ItemDragTests` hold the reference's fields to an allow list exactly (the item's ID, the instance, the user), and hold that it is visible to the app's own process only. They hold the types that another app is offered to an allow list too: a URL and text, and only the types that each drag has a value for.
 - The fields of each payload must **equal an allow list exactly**. A new field fails until someone adds it on purpose.
 - A second net: no payload's text holds a value from the fixture's gifts (IDs, notes, from labels, and the names of givers on claims).
 - A new system surface joins the suite when it is built.
