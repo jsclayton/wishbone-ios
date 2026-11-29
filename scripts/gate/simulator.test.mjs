@@ -1192,10 +1192,10 @@ test('the gate allows known issues only for the lagging record, in the two journ
   assert.match(claim, /await end\(app, in: "ClaimJourney"\)/);
 });
 
-test('the gate allows one skip: the drag journey, which skips itself where the window has no sidebar', () => {
-  assert.deepEqual(allowedSkips, ['JourneyTests.DragJourney/testDrag()']);
+test('the gate allows no skip: the drag journey does what the window allows, and skips nothing', () => {
+  assert.deepEqual(allowedSkips, []);
   const drag = readFileSync(new URL('../../JourneyTests/DragJourney.swift', import.meta.url), 'utf8');
-  assert.equal(drag.match(/throw XCTSkip\(/g).length, 1);
+  assert.equal(drag.match(/XCTSkip/g), null);
   // Each run of the simulator step judges its own bundle with the same named lists as the step's check after it.
   const script = readFileSync(new URL('./simulator.mjs', import.meta.url), 'utf8');
   assert.ok(script.includes('judge(reading, allowedSkips, allowedKnownIssues)'));

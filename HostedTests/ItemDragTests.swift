@@ -77,8 +77,9 @@ struct ItemDragTests {
 
   @Test(
     """
-    A drop on another list's page, or on its row, goes to the end with list_id only, wherever on the page it lands. \
-    A drop on the item's own list is a reorder, beside the item next to the drop point
+    A drop on another list's page lands at the drop point: before the item that it lands before, with list_id and \
+    that neighbour, and after the last item, or on the rest of the page, at the end, with list_id only. A drop on \
+    its row goes to the end. A drop on the item's own list is a reorder, beside the item next to the drop point
     """
   )
   func landing() throws {
@@ -89,13 +90,14 @@ struct ItemDragTests {
       ItemDrop.drop([reference(id)], on: target, before: point, shown: shown, in: copy)
     }
 
-    // A list's page: the end, for now, wherever the drop lands. A drop at the drop point is still to come (see
-    // "Where an item can land" in `docs/spec.md`).
+    // A list's page: at the drop point.
     #expect(ItemDrop.accepts([reference("a2")], on: page, in: copy))
-    for point in ["b1", "b2", nil] {
-      #expect(drop("a2", on: page, before: point, shown: onB) == .move(itemID: "a2", toList: "b", beside: nil))
-    }
+    #expect(drop("a2", on: page, before: "b1", shown: onB) == .move(itemID: "a2", toList: "b", beside: .before("b1")))
+    #expect(drop("a2", on: page, before: "b2", shown: onB) == .move(itemID: "a2", toList: "b", beside: .before("b2")))
+    // After the last item, on an empty page, and before an item that the page doesn't show: the end.
+    #expect(drop("a2", on: page, before: nil, shown: onB) == .move(itemID: "a2", toList: "b", beside: nil))
     #expect(drop("a2", on: page, before: nil, shown: []) == .move(itemID: "a2", toList: "b", beside: nil))
+    #expect(drop("a2", on: page, before: "b9", shown: onB) == .move(itemID: "a2", toList: "b", beside: nil))
 
     // A list's row: list_id only.
     let row = ItemDrop.Target.listRow(listID: "b")
@@ -112,6 +114,25 @@ struct ItemDragTests {
     // Where it is already: nothing to do.
     #expect(drop("a1", on: own, before: "a2", shown: onA) == nil)
     #expect(drop("a3", on: own, before: nil, shown: onA) == nil)
+  }
+
+  @Test(
+    """
+    A drop on the top half of an item's row lands before its item, and one on the bottom half before the next item, \
+    or after the last one
+    """
+  )
+  func pointOnARow() {
+    let shown = ["b1", "b2", "b3"]
+    #expect(ItemDrop.point(onRow: "b2", at: 0, height: 60, shown: shown) == "b2")
+    #expect(ItemDrop.point(onRow: "b2", at: 29.9, height: 60, shown: shown) == "b2")
+    #expect(ItemDrop.point(onRow: "b2", at: 30, height: 60, shown: shown) == "b3")
+    #expect(ItemDrop.point(onRow: "b2", at: 60, height: 60, shown: shown) == "b3")
+    #expect(ItemDrop.point(onRow: "b3", at: 45, height: 60, shown: shown) == nil)
+    #expect(ItemDrop.point(onRow: "b1", at: 10, height: 60, shown: shown) == "b1")
+    // A drop just outside the row's frame, as the system reports one at its edge, still counts for its side.
+    #expect(ItemDrop.point(onRow: "b1", at: -4, height: 60, shown: shown) == "b1")
+    #expect(ItemDrop.point(onRow: "b1", at: 64, height: 60, shown: shown) == "b2")
   }
 
   // MARK: - 3. What is refused
@@ -151,7 +172,12 @@ struct ItemDragTests {
 
   // MARK: - 4. A list in another order
 
-  @Test("On a list shown by price or by newest, a drop from another list goes to the end, and a reorder is refused")
+  @Test(
+    """
+    On a list shown by price or by newest, a drop from another list goes to the end, wherever it lands, and a \
+    reorder is refused
+    """
+  )
   func sorted() throws {
     let copy = try Copy()
     for sort in [ListSort.price, .newest] {

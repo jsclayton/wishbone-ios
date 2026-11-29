@@ -57,8 +57,14 @@ struct ListPageScreen: View {
   /// The reorders, for the haptic of each drop.
   @State private var reorders = 0
 
+  /// The list's selection, which stays empty: no row can be selected. The list takes it only so that the items'
+  /// context menu shows (`View.itemRowMenus(in:)`).
+  @State private var noSelection: ItemRowTag?
+
   var body: some View {
-    List {
+    // The list takes a selection only so that the items' context menu shows: no row can be selected
+    // (`View.itemRowMenus(in:)`).
+    List(selection: $noSelection) {
       let invitations = session.pendingInvitations(toList: page.list.id)
       if !invitations.isEmpty {
         Section {
@@ -82,8 +88,13 @@ struct ListPageScreen: View {
           NoItemsLine(noItems: noItems)
         }
         let items = page.items(sortedBy: sort)
+        let shown = items.map(\.id)
+        let target = ItemDrop.Target.listPage(listID: page.list.id, sort: sort)
         ForEach(items) { item in
           ItemRowLink(item: item, tileUserID: page.list.recipientIDs.first ?? "", session: session, pages: $pages)
+            // A drag from another list lands at the drop point: beside this row's item.
+            .itemDropPoint(onRow: item.id, of: target, shown: shown, in: session)
+            .tag(ItemRowTag(itemID: item.id))
         }
         // Reorder: the system's edit mode, with handles and the accessibility actions to move up and down, and a drag
         // of a row to a new place outside it.
@@ -130,7 +141,9 @@ struct ListPageScreen: View {
         }
       }
     }
-    // The item rows are the source of a drag of an item, and the page is the target of one from another list.
+    // The item rows are the source of a drag of an item, and the page is the target of one from another list: each
+    // row at its drop point, and the rest of the page at the end.
+    .itemRowMenus(in: session)
     .itemDragContainer(in: session)
     .itemDropTarget(page: .listPage(listID: page.list.id, sort: sort), in: session)
     .sensoryFeedback(.impact, trigger: reorders)
