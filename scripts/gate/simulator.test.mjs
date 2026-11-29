@@ -726,9 +726,12 @@ test('journeys run again only once, whichever flake failed them', async () => {
   }
 });
 
-/** A `sleep` length that no other process on the Mac has: 30 s and a random fraction of nine digits. */
+/**
+ * A `sleep` length that no other process on the Mac has: 30 s and a random fraction of six digits.
+ * Six, so that the look-alike with `1` for the `.` (about 9.5 years) is a length that macOS `sleep` accepts.
+ */
 function uniqueSleep() {
-  return `30.${String(randomInt(1e9)).padStart(9, '0')}`;
+  return `30.${String(randomInt(1e6)).padStart(6, '0')}`;
 }
 
 /**
@@ -744,13 +747,13 @@ function sleepsOf(marker) {
   }
 }
 
-/** Starts `file args` outside this process's group, and stops it when the test ends. */
+/** Starts `file args` in a process group of its own, and stops that whole group, its children too, when the test ends. */
 function startOnItsOwn(t, file, args) {
   const child = spawn(file, args, { detached: true, stdio: 'ignore' });
   child.unref();
   t.after(() => {
     try {
-      process.kill(child.pid, 'SIGKILL');
+      process.kill(-child.pid, 'SIGKILL');
     } catch {
       // It has ended.
     }
@@ -768,10 +771,26 @@ test('the search for left-behind sleeps finds its own sleeps, and no other proce
   // Processes that the old, unanchored pattern matched: a sleep whose length differs only at the `.`, and a shell whose command line holds the words.
   const lookalike = startOnItsOwn(t, 'sleep', [marker.replace('.', '1')]);
   const shell = startOnItsOwn(t, 'sh', ['-c', `sleep ${marker}; :`]);
-  // The shell's child is a `sleep <marker>` of its own: the search finds it, and neither the shell nor the look-alike.
-  await until(() => sleepsOf(marker).length > 0);
-  assert.equal(sleepsOf(marker).length, 1);
-  assert.ok(!sleepsOf(marker).includes(String(lookalike.pid)) && !sleepsOf(marker).includes(String(shell.pid)));
+  const command = (pid) => {
+    try {
+      return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).trim();
+    } catch {
+      return '';
+    }
+  };
+  const shellChild = () => {
+    try {
+      return execFileSync('pgrep', ['-P', String(shell.pid)], { encoding: 'utf8' }).trim();
+    } catch {
+      return '';
+    }
+  };
+  // Both are running before the search: the look-alike as a sleep that `sleep` accepted, and the shell with its child.
+  await until(() => command(lookalike.pid) === `sleep ${marker.replace('.', '1')}` && shellChild() !== '');
+  assert.equal(command(lookalike.pid), `sleep ${marker.replace('.', '1')}`);
+  assert.notEqual(shellChild(), '');
+  // The shell's child is a `sleep <marker>` of its own: the search finds it alone, and neither the shell nor the look-alike.
+  assert.deepEqual(sleepsOf(marker), [shellChild()]);
   // A sleep left behind is found.
   const left = startOnItsOwn(t, 'sleep', [marker]);
   await until(() => sleepsOf(marker).includes(String(left.pid)));
