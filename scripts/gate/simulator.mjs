@@ -571,17 +571,21 @@ export function settingsApplier(
  * opened Sort again because Price wasn't chosen: the named flake "the Sort menu closes before the journey taps Price
  * on a CI runner". `POST /state-record-lags`, with the journey, its step and how long XCTest's record took as the
  * body, records an activation or a termination that timed out on XCTest's record of the app's state, after which
- * the journey waited on the record itself: the named flake "XCTest's record of an app's state lags".
+ * the journey waited on the record itself: the named flake "XCTest's record of an app's state lags". `POST
+ * /page-retries`, with the journey, its try and what Safari asked for as the body, records a store's page that a
+ * journey opened again because Safari asked the store for it and showed no page: the named flake "Safari's launch
+ * cancels the page's load on a busy machine".
  *
  * Resolves with `{ address, close, screens, resends, auditRetries, screenshotRetries, lostElementRetries,
- * partlyScalingRetries, dragRetries, sortRetries, stateRecordLags }`, where `screens()` gives the names, in the
+ * partlyScalingRetries, dragRetries, sortRetries, stateRecordLags, pageRetries }`, where `screens()` gives the names, in the
  * order they came, `resends()` gives each change that a journey sent again: `{ setting, after, read }`, with the
  * settings' labels and what `readSettings` read before the change was sent again, and `auditRetries()` gives each
  * audit that ran again, by its screen and setting, in the order they came. `screenshotRetries()` gives each
  * screenshot that was asked for again, the same way, `lostElementRetries()` each audit that ran again for an
  * issue with no element, `partlyScalingRetries()` each audit that ran again for text called partially
  * unsupported, `dragRetries()` each drag that a journey made again, `sortRetries()` each time a journey opened
- * Sort again, and `stateRecordLags()` each activation or termination whose time-out a journey waited past.
+ * Sort again, `stateRecordLags()` each activation or termination whose time-out a journey waited past, and
+ * `pageRetries()` each store's page that a journey opened again.
  */
 export function startSettingsHelper(applySetting, { readSettings = async () => 'not read' } = {}) {
   const resends = [];
@@ -592,6 +596,7 @@ export function startSettingsHelper(applySetting, { readSettings = async () => '
   const dragRetries = [];
   const sortRetries = [];
   const stateRecordLags = [];
+  const pageRetries = [];
   const retries = {
     '/audit-retries': [auditRetries, "the audit's screen and setting"],
     '/screenshot-retries': [screenshotRetries, "the screenshot's screen and setting"],
@@ -600,6 +605,7 @@ export function startSettingsHelper(applySetting, { readSettings = async () => '
     '/drag-retries': [dragRetries, "the journey, its try and the server's order"],
     '/sort-retries': [sortRetries, 'the journey, its try and what showed'],
     '/state-record-lags': [stateRecordLags, "the journey, its step and how long XCTest's record took"],
+    '/page-retries': [pageRetries, 'the journey, its try and what Safari asked for'],
   };
   const screens = new Set();
   const server = createServer((request, response) => {
@@ -681,6 +687,7 @@ export function startSettingsHelper(applySetting, { readSettings = async () => '
         dragRetries: () => [...dragRetries],
         sortRetries: () => [...sortRetries],
         stateRecordLags: () => [...stateRecordLags],
+        pageRetries: () => [...pageRetries],
       });
     });
   });
@@ -807,6 +814,33 @@ export function loggedStateRecordLags(log) {
   return [
     ...log.matchAll(/^XCTest's (activation|termination) of the app timed out on its record of the app's state, in (\w+): (the record .*)\.$/gm),
   ].map((match) => `${match[2]}, its ${match[1]}: ${match[3]}`);
+}
+
+/** The name of the flake that a journey meets by opening the store's page again. See `startSettingsHelper`. */
+export const pageFlake = "Safari's launch cancels the page's load on a busy machine";
+
+/**
+ * The lines after a run of the journeys, one for each store's page that a journey opened again because Safari asked
+ * the store for it and showed no page (`pageRetries()` of `startSettingsHelper`). Each is a sighting of the flake.
+ * None when no page was opened again.
+ */
+export function pageRetryLines(retries) {
+  if (retries.length === 0) return [];
+  const pages = retries.length === 1 ? '1 page' : `${retries.length} pages`;
+  return [
+    `  The journeys opened ${pages} again, because Safari asked for it and showed no page (the named flake "${pageFlake}"):`,
+    ...retries.map((retry) => `    ${retry}`),
+  ];
+}
+
+/**
+ * Each store's page that a journey opened again, from the log of a run with no settings helper: the line that the
+ * journey logs, with what Safari asked for. See `pageRetryLines`.
+ */
+export function loggedPageRetries(log) {
+  return [...log.matchAll(/^Safari didn't show the store's page: (.*)\. The journey opens the page again \((\d+) of \d+\)\.$/gm)].map(
+    (match) => `ShareExtensionJourney, try ${match[2]}: ${match[1]}.`,
+  );
 }
 
 /** The name of the flake that a journey meets by asking for a screenshot again. See `startSettingsHelper`. */
@@ -1173,14 +1207,16 @@ export async function runSimulatorTier({ root, directory, build = true, shard, s
           for (const line of dragRetryLines(helper.dragRetries())) say(line);
           for (const line of sortRetryLines(helper.sortRetries())) say(line);
           for (const line of stateRecordLagLines(helper.stateRecordLags())) say(line);
+          for (const line of pageRetryLines(helper.pageRetries())) say(line);
         } else {
-          // A run with no helper has the drag's and Sort's retries, and a lag of XCTest's record of the app's state,
-          // only in its log, which CI uploads only when the part fails. So the lines name each one here too: each is
-          // a sighting.
+          // A run with no helper has the drag's, Sort's and the page's retries, and a lag of XCTest's record of the
+          // app's state, only in its log, which CI uploads only when the part fails. So the lines name each one here
+          // too: each is a sighting.
           const logged = existsSync(path.join(directory, log)) ? readFileSync(path.join(directory, log), 'utf8') : '';
           for (const line of dragRetryLines(loggedDragRetries(logged))) say(line);
           for (const line of sortRetryLines(loggedSortRetries(logged))) say(line);
           for (const line of stateRecordLagLines(loggedStateRecordLags(logged))) say(line);
+          for (const line of pageRetryLines(loggedPageRetries(logged))) say(line);
         }
         return { passed, reading };
       };
