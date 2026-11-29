@@ -9,10 +9,15 @@ import WishboneSession
 // item can land", "One item for each drag" and "Dragging an item out to another app" in `docs/spec.md`, and the drop
 // targets under Windows in `docs/screens/list.md`, `lists.md`, `tabs-and-sidebar.md` and `user.md`.
 //
-// **The drag is a reference.** It carries the item's ID with this session's instance and user, and no content: no
-// title, no claim state, no notes, no price. It is visible to this process only, so no other app reads it, and a drop
-// from another session is refused. A drop is always a move, never a copy: the session model's Move to…, to the drop
-// point or the end of another list, or its Reorder. Nothing asks first, and nothing says anything about gifts.
+// **Within the app, the drag is a reference.** It carries the item's ID with this session's instance and user, and no
+// content: no title, no claim state, no notes, no price. It is visible to this process only, so no other app reads it,
+// and a drop from another session is refused. A drop is always a move, never a copy: the session model's Move to…, to
+// the drop point or the end of another list, or its Reorder. Nothing asks first, and nothing says anything about gifts.
+//
+// **To another app, it is a link and a title** (`ItemDrag`). The same drag carries the item's first store link as a
+// URL, and its title as text, for every app, and nothing else. Any item that the copy holds has them, so any item can
+// be dragged out, also one that the user can't drag within the app: that one has no reference, and every in-app target
+// refuses it.
 //
 // **A drop on a list's page lands at its point.** Each item's row is a target of its own: a drop on its top half lands
 // before its item, and on its bottom half after it. The rest of the page takes a drop at the end. A person's page takes
@@ -59,6 +64,59 @@ nonisolated public struct ItemReference: Codable, Hashable, Identifiable, Sendab
   public static var transferRepresentation: some TransferRepresentation {
     CodableRepresentation(contentType: .wishboneItemReference)
       .visibility(.ownProcess)
+  }
+}
+
+/// What a drag of an item carries: to the app's own targets, its in-app reference, and to another app, its first store
+/// link as a URL and its title as text (`ItemDragOut`). See "Dragging an item out to another app" in `docs/spec.md`.
+///
+/// - The in-app reference is visible to this process only, and only an item that the user can drag within the app has
+///   one. An in-app target reads the reference and nothing else, so it decides as it did before the drag went out.
+/// - The URL and the text are for every app. The URL is there only when the item has a store link. Neither holds the
+///   instance's address, claim state, notes, a price, or a gift.
+nonisolated public struct ItemDrag: Equatable, Identifiable, Sendable, Transferable {
+  /// The item, by the ID of its row in the drag's container. Only the drag's container reads it: no representation
+  /// carries it.
+  public let id: String
+
+  /// The in-app reference. Nil when the user can't drag the item within the app.
+  public let reference: ItemReference?
+
+  /// What another app gets.
+  public let out: ItemDragOut
+
+  public init(id: String, reference: ItemReference?, out: ItemDragOut) {
+    self.id = id
+    self.reference = reference
+    self.out = out
+  }
+
+  /// The drag of an item that the copy holds. Nil when it doesn't hold it, and then there is no drag.
+  @MainActor
+  public init?(item id: String, in session: SessionModel) {
+    guard let out = session.dragOut(ofItem: id) else { return nil }
+    self.init(id: id, reference: ItemReference(item: id, in: session), out: out)
+  }
+
+  /// A representation that the drag has no value for. Its condition keeps it from being asked for.
+  private struct Absent: Error {}
+
+  public static var transferRepresentation: some TransferRepresentation {
+    // The app's own targets: the reference, to this process only, as `ItemReference` gives it.
+    ProxyRepresentation { (drag: ItemDrag) throws -> ItemReference in
+      guard let reference = drag.reference else { throw Absent() }
+      return reference
+    }
+    .visibility(.ownProcess)
+    .exportingCondition { $0.reference != nil }
+    // Another app: the first store link, as a URL, when there is one, then the title, as text. The link is the web
+    // address type only, as URL's own representation gives it, so the drag never offers a file's address.
+    DataRepresentation(exportedContentType: .url) { (drag: ItemDrag) async throws -> Data in
+      guard let link = drag.out.link else { throw Absent() }
+      return try await link.exported(as: .url)
+    }
+    .exportingCondition { $0.out.link != nil }
+    ProxyRepresentation(exporting: \.out.title)
   }
 }
 
@@ -276,9 +334,9 @@ extension EnvironmentValues {
 }
 
 extension View {
-  /// A list of item rows as a drag's source. Each row is `draggable(containerItemID:)` with its item's ID. A drag
-  /// within the app carries the item's in-app reference, and every window knows while it is on its way. An item that
-  /// the user can't drag within the app has no drag.
+  /// A list of item rows as a drag's source. Each row is `draggable(containerItemID:)` with its item's ID. The drag
+  /// carries the item's first store link and its title to another app, and its in-app reference within the app, when
+  /// the user can drag it within the app (`ItemDrag`). Every window knows while it is on its way.
   func itemDragContainer(in session: SessionModel) -> some View {
     modifier(ItemDragContainer(session: session))
   }
@@ -297,9 +355,10 @@ private struct ItemDragContainer: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .dragContainer(for: ItemReference.self) { (ids: [String]) in
-        // No item that the user can't drag within the app. With none, there is no drag.
-        ids.compactMap { ItemReference(item: $0, in: session) }
+      .dragContainer(for: ItemDrag.self) { (ids: [String]) in
+        // Every item that the copy holds can be dragged out. Only one that the user can drag within the app has a
+        // reference.
+        ids.compactMap { ItemDrag(item: $0, in: session) }
       }
       .onDragSessionUpdated { drag in
         switch drag.phase {

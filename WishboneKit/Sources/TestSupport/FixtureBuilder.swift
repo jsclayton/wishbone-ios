@@ -282,17 +282,20 @@ public struct FixtureBuilder: Sendable {
   ///
   /// The item can come with store links, in the order given, each with an address and a price in cents or none.
   /// The server reads no store's page for them. `quantity` is how many the item asks for, and `isUnlimited` makes
-  /// it always wanted. `imageIDs` are uploaded images, and the first is the primary image.
+  /// it always wanted. `imageIDs` are uploaded images, and the first is the primary image. `notes` are the item's
+  /// notes, none by default.
   public func item(
     _ title: String,
     on list: Fixture.List,
     as editor: Fixture.Person,
+    notes: String? = nil,
     quantity: Int = 1,
     isUnlimited: Bool = false,
     storeLinks: [(url: String, priceMinor: Int?)] = [],
     imageIDs: [String] = []
   ) async throws -> Fixture.Item {
     var body: [String: JSON] = ["title": .string(title)]
+    if let notes { body["notes"] = .string(notes) }
     if let primary = imageIDs.first {
       body["image_ids"] = .array(imageIDs.map { .string($0) })
       body["primary_image_id"] = .string(primary)

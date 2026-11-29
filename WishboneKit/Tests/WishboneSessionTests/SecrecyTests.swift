@@ -11,7 +11,7 @@ import WishboneSession
 ///
 /// The fixture user, Robin, is both a recipient (Casey claimed an item on Robin's list) and a giver (Robin has open
 /// gifts, with notes and from labels, on Jordan's list, where Casey has one too). A new system surface joins the suite
-/// when it is built: the reminders, and the share extension's target lists.
+/// when it is built: the reminders, the share extension's target lists, and an item dragged out to another app.
 @Suite("The secrecy suite", .timeLimit(.minutes(2)))
 @MainActor
 struct SecrecyTests {
@@ -22,6 +22,22 @@ struct SecrecyTests {
     let graduation: Fixture.Occasion
     let recital: Fixture.Occasion
     let reunion: Fixture.Occasion
+
+    /// Robin's item, which Casey claimed, with no store link.
+    let bike: Fixture.Item
+
+    /// Jordan's items: the kite, with notes and two store links, which Robin claimed, and the tent, which Casey
+    /// claimed, with none.
+    let kite: Fixture.Item
+    let tent: Fixture.Item
+
+    /// The kite's store links, in Jordan's order: the dear one first. A giver sees the cheaper first.
+    static let dearKite = "https://dear.example/kite"
+    static let cheapKite = "https://cheap.example/kite"
+
+    /// The kite's notes, and its store links' prices, as the server takes them and as words could show them.
+    static let kiteNotes = "Jordan's note about the kite"
+    static let prices = ["4999", "1999", "49.99", "19.99"]
 
     /// The gifts' IDs, notes and from labels, the names of the givers on the claims, and the items' titles.
     let secrets: [String]
@@ -71,8 +87,11 @@ struct SecrecyTests {
       bike, as: casey, for: reunion, fromLabel: "Casey's label", note: "Casey's note for Robin")
     // Robin as a giver, with notes and from labels, on Jordan's list, where Casey gives too.
     let jordansList = try await builder.primaryList(of: jordan)
-    let kite = try await builder.item("Kite", on: jordansList, as: jordan)
-    let tent = try await builder.item("Tent", on: jordansList, as: jordan)
+    let kite = try await builder.item(
+      "Kite", on: jordansList, as: jordan, notes: Seeded.kiteNotes,
+      storeLinks: [(url: Seeded.dearKite, priceMinor: 4999), (url: Seeded.cheapKite, priceMinor: 1999)])
+    // Two tents, so that the tent is still on the list for Robin after Casey's claim.
+    let tent = try await builder.item("Tent", on: jordansList, as: jordan, quantity: 2)
     let robins = try await builder.claim(
       kite, as: robin, for: graduation, fromLabel: "The Robins", note: "Robin's note about the kite")
     let caseys = try await builder.claim(tent, as: casey, fromLabel: "From Casey", note: "Casey's note about the tent")
@@ -80,9 +99,10 @@ struct SecrecyTests {
     let gifts = [caseysForRobin, robins, caseys]
     return Seeded(
       robin: robin, jordan: jordan, graduation: graduation, recital: recital, reunion: reunion,
+      bike: bike, kite: kite, tent: tent,
       secrets: gifts.map(\.id) + [
         "Casey's label", "Casey's note for Robin", "The Robins", "Robin's note about the kite", "From Casey",
-        "Casey's note about the tent", robin.name, casey.name, "Bike", "Kite", "Tent",
+        "Casey's note about the tent", robin.name, casey.name, "Bike", "Kite", "Tent", Seeded.kiteNotes,
       ],
       giftIDs: gifts.map(\.id))
   }
@@ -91,6 +111,106 @@ struct SecrecyTests {
   /// occasion, and how early. The catalog's words carry only the person, the occasion and the timing: a hosted test
   /// holds them to the table.
   static let words = ReminderWords(title: { "Wishbone" }, body: { "\($0)" })
+
+  // MARK: - An item dragged out to another app
+
+  /// Signs the person in, and waits until the copy holds the items that the test reads. `on` is the instance that the
+  /// device signs in to: a second person needs one of their own, with its own keychain, on the same server.
+  private func signedIn(
+    as person: Fixture.Person, seeing items: [Fixture.Item], on instance: Instance? = nil
+  ) async throws -> SessionModel {
+    let instance = instance ?? self.instance
+    let device = instance.device()
+    await device.signIn(pasting: try await instance.loginLink(for: person))
+    let session = try #require(device.session)
+    await until { items.allSatisfy { session.item(id: $0.id) != nil } && session.dragOut(ofItem: items[0].id) != nil }
+    return session
+  }
+
+  @Test(
+    """
+    An item dragged out carries its first store link in this viewer's order, and its title, and its fields equal the \
+    allow list
+    """
+  )
+  func dragOutCarriesTheFirstLinkAndTheTitle() async throws {
+    let fixture = try await fixture()
+
+    // Robin, a giver on Jordan's list, sees the cheaper link first. Jordan, its recipient, sees their own order.
+    let robin = try await signedIn(as: fixture.robin, seeing: [fixture.kite])
+    await until { robin.storeLinks(ofItem: fixture.kite.id).count == 2 }
+    let giving = try #require(robin.dragOut(ofItem: fixture.kite.id))
+    #expect(giving == ItemDragOut(link: URL(string: Seeded.cheapKite), title: "Kite"))
+
+    let jordan = try await signedIn(
+      as: fixture.jordan, seeing: [fixture.kite], on: try await Instance(server: instance.server))
+    await until { jordan.storeLinks(ofItem: fixture.kite.id).count == 2 }
+    #expect(jordan.dragOut(ofItem: fixture.kite.id) == ItemDragOut(link: URL(string: Seeded.dearKite), title: "Kite"))
+
+    // The same as Copy link copies, and the same from the item's page as from its row.
+    #expect(giving.link == robin.copyLink(ofItem: fixture.kite.id))
+    #expect(try #require(robin.itemPage(id: fixture.kite.id)).dragOut == giving)
+
+    // The fields of the payload, exactly.
+    #expect(Mirror(reflecting: giving).children.map(\.label) == ["link", "title"])
+
+    // An item that the copy doesn't hold has no drag.
+    #expect(robin.dragOut(ofItem: "999999") == nil)
+  }
+
+  @Test("An item with no store link is dragged out with its title only")
+  func dragOutWithNoLinkIsTheTitle() async throws {
+    let fixture = try await fixture()
+    let robin = try await signedIn(as: fixture.robin, seeing: [fixture.bike, fixture.tent])
+
+    // Robin's own item, which Casey claimed, and Jordan's, which Casey claimed.
+    #expect(robin.dragOut(ofItem: fixture.bike.id) == ItemDragOut(link: nil, title: "Bike"))
+    #expect(robin.dragOut(ofItem: fixture.tent.id) == ItemDragOut(link: nil, title: "Tent"))
+    #expect(try #require(robin.itemPage(id: fixture.bike.id)).dragOut == ItemDragOut(link: nil, title: "Bike"))
+  }
+
+  @Test(
+    """
+    An item dragged out holds no claim state, no notes, no price, no value from the fixture's gifts, and no address \
+    on the instance
+    """
+  )
+  func dragOutHoldsNoSecret() async throws {
+    let fixture = try await fixture()
+    let robin = try await signedIn(as: fixture.robin, seeing: [fixture.kite, fixture.bike, fixture.tent])
+    await until { robin.storeLinks(ofItem: fixture.kite.id).count == 2 && robin.gifts.count == 1 }
+    let address = try instance.address
+
+    // Every item that Robin sees, on the lists that Robin can edit and on the others.
+    let items = robin.lists.flatMap { robin.items(onList: $0.id) }
+    #expect(Set(items.map(\.id)).isSuperset(of: [fixture.kite.id, fixture.bike.id, fixture.tent.id]))
+    for item in items {
+      let payload = try #require(robin.dragOut(ofItem: item.id))
+      let texts = [payload.title, payload.link?.absoluteString ?? ""]
+      for text in texts {
+        // No value from the gifts, no notes, and no price. The titles are what the payload carries.
+        for secret in fixture.secrets
+        where !fixture.giftIDs.contains(secret) && !["Bike", "Kite", "Tent"].contains(secret) {
+          #expect(!text.contains(secret), "\(text) holds \(secret)")
+        }
+        for price in Seeded.prices {
+          #expect(!text.contains(price), "\(text) holds \(price)")
+        }
+        // No address on the instance.
+        #expect(!text.contains(address.text), "\(text) holds the instance")
+        if let host = URL(string: address.text)?.host() {
+          #expect(!text.contains(host), "\(text) holds the instance's host")
+        }
+      }
+      // A link is a store's, never the instance's.
+      if let link = payload.link {
+        #expect(link.host() != URL(string: address.text)?.host())
+      }
+      // A gift's ID is a number, so it is looked for as a word of the text.
+      let words = Set(texts.joined(separator: " ").split { !$0.isLetter && !$0.isNumber }.map(String.init))
+      #expect(words.isDisjoint(with: fixture.giftIDs))
+    }
+  }
 
   // MARK: - The share extension's target lists
 
