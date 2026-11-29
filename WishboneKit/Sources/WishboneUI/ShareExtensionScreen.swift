@@ -44,6 +44,7 @@ public struct ShareExtensionScreen: View {
               Button(action: cancel) {
                 Text("Cancel", bundle: #bundle)
               }
+              .keyboardShortcut(.cancelAction)
             }
           }
         }

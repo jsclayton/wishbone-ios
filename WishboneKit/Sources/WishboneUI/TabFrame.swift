@@ -94,13 +94,40 @@ public struct TabFrame: View {
     .refreshable { await session.syncNow() }
     .sheet(isPresented: $isShowingSettings) {
       SettingsSheet(session: session)
+        // Settings takes the keyboard, also from the Add screen's field behind it, so Escape closes Settings.
+        .takesTheKeyboard()
     }
     .background {
       SessionReader(session: session, giftsBadge: $giftsBadge)
     }
+    // Command-N, Command-1, Command-2, Command-3, Command-R and Command-comma. See "Keyboard shortcuts" in
+    // `docs/screens/README.md`.
+    .background {
+      FrameShortcutKeys(perform: perform)
+    }
     .onChange(of: isShowingSettings) { _, isShowing in
       if isShowing { diagnostics.leave(.placeOpened(.settings)) }
     }
+  }
+
+  /// What a shortcut of the keyboard does: what its tab, the plus, pull to refresh, or the avatar does.
+  private func perform(_ shortcut: FrameShortcut) {
+    switch shortcut {
+    case .addItem:
+      // As the plus does. The system readies the search tab's field each time the tab is selected, also when the
+      // field has text, and when the Add screen shows already.
+      place.select(.add)
+    case .home: show(.home)
+    case .lists: show(.lists)
+    case .gifts: show(.gifts)
+    case .syncNow: Task { await session.syncNow() }
+    case .settings: isShowingSettings = true
+    }
+  }
+
+  /// Shows the tab, at its place. Unlike a tap on the selected tab, the key never pops it to its first screen.
+  private func show(_ tab: WindowTab) {
+    if place.tab != tab { place.select(tab) }
   }
 
   /// The user's avatar, at the top trailing corner of Home, Lists, and Gifts. It opens Settings.

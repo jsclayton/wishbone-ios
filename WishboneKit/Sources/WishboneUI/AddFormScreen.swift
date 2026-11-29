@@ -150,6 +150,7 @@ struct AddFormScreen: View {
           Button(action: cancel) {
             Text("Cancel", bundle: #bundle)
           }
+          .keyboardShortcut(.cancelAction)
         }
       } else if isInSheet {
         ToolbarItem(placement: .cancellationAction) {
@@ -158,6 +159,8 @@ struct AddFormScreen: View {
           } label: {
             Text("Cancel", bundle: #bundle)
           }
+          // Escape cancels the sheet, and asks first when the form has typed changes.
+          .keyboardShortcut(.cancelAction)
           .discardConfirmation(isPresented: $isConfirmingDiscard) { dismiss() }
         }
       } else if hasChanges {

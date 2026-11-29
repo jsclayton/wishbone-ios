@@ -132,6 +132,8 @@ struct AddScreen: View {
           } label: {
             Text("Cancel", bundle: #bundle)
           }
+          // Escape cancels the sheet.
+          .keyboardShortcut(.cancelAction)
         }
       }
     }

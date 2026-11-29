@@ -74,6 +74,8 @@ struct ListsScreen: View {
     }
     .sheet(isPresented: $isMakingList) {
       NewListSheet(session: session) { id in pages.append(.list(id: id)) }
+        // The sheet takes the keyboard, so Escape cancels it.
+        .takesTheKeyboard()
     }
   }
 
