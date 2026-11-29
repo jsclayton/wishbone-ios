@@ -158,7 +158,7 @@ nonisolated final class DragJourney: JourneyTestCase {
     _ app: XCUIApplication, as dana: Fixture.Person, primary: Fixture.List, items: [Fixture.Item]
   ) async throws {
     let (ball, cap, kite) = (items[0], items[1], items[2])
-    try openList(primary, in: app)
+    try openList(primary, of: dana, in: app)
 
     // A tap opens the item's page, once: one Back shows the list's page again.
     try openAndGoBack(cap, on: primary, in: app)
@@ -199,7 +199,7 @@ nonisolated final class DragJourney: JourneyTestCase {
     XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30), "The window on the left has no tab bar.")
     // The Lists tab, by its keyboard shortcut. Then Toys in a new window, from its row's context menu.
     app.typeKey("2", modifierFlags: .command)
-    let toysRow = listRow(toys.name, in: app)
+    let toysRow = listRow(toys, of: dana, in: app)
     XCTAssertTrue(toysRow.waitForExistence(timeout: 30), "The Lists tab has no row for Toys.")
     toysRow.press(forDuration: 1.5)
     let open = app.buttons[Audit.words("Open in New Window")].firstMatch
@@ -211,7 +211,7 @@ nonisolated final class DragJourney: JourneyTestCase {
     defer { closeAndFill(springboard) }
 
     // Dana's list in the window on the left.
-    listRow(primary.name, in: app).tap()
+    listRow(primary, of: dana, in: app).tap()
     let head = before[0]
     XCTAssertTrue(
       row(head, in: app).waitForExistence(timeout: 30), "The window on the left has no row for Dana's list.")
@@ -288,11 +288,11 @@ nonisolated final class DragJourney: JourneyTestCase {
 
   /// The Lists tab, then the list's page.
   @MainActor
-  private func openList(_ list: Fixture.List, in app: XCUIApplication) throws {
+  private func openList(_ list: Fixture.List, of person: Fixture.Person, in app: XCUIApplication) throws {
     let lists = app.tabBars.firstMatch.buttons[Audit.words("Lists")]
     XCTAssertTrue(lists.waitForExistence(timeout: 60), "The tabs didn't show after the sign-in.")
     lists.tap()
-    let listRow = listRow(list.name, in: app)
+    let listRow = listRow(list, of: person, in: app)
     XCTAssertTrue(listRow.waitForExistence(timeout: 30), "The Lists tab has no row for the list.")
     listRow.tap()
   }
@@ -321,10 +321,12 @@ nonisolated final class DragJourney: JourneyTestCase {
     app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
   }
 
-  /// A list's row in the Lists tab, whose label starts with the list's name.
+  /// A list's row in the Lists tab. It reads the list's name, then its recipients' names. In the double-length
+  /// pseudo-language, iOS puts the format's places before the doubled words, so the journey finds the row by the words
+  /// that it contains, as `MoveJourney` does.
   @MainActor
-  private func listRow(_ name: String, in app: XCUIApplication) -> XCUIElement {
-    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+  private func listRow(_ list: Fixture.List, of person: Fixture.Person, in app: XCUIApplication) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "\(list.name), \(person.name)")).firstMatch
   }
 
   /// A row of the sidebar: it reads only its name.
