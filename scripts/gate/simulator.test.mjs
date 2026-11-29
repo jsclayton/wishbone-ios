@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -724,23 +726,68 @@ test('journeys run again only once, whichever flake failed them', async () => {
   }
 });
 
+/** A `sleep` length that no other process on the Mac has: 30 s and a random fraction of nine digits. */
+function uniqueSleep() {
+  return `30.${String(randomInt(1e9)).padStart(9, '0')}`;
+}
+
+/**
+ * The IDs of the processes whose whole command line is `sleep <marker>`.
+ * The pattern is anchored and its `.` is escaped, so it matches no other sleep and no shell whose command line holds the words.
+ */
+function sleepsOf(marker) {
+  try {
+    const found = execFileSync('pgrep', ['-f', `^sleep ${marker.replaceAll('.', '\\.')}$`], { encoding: 'utf8' }).trim();
+    return found === '' ? [] : found.split('\n');
+  } catch {
+    return [];
+  }
+}
+
+/** Starts `file args` outside this process's group, and stops it when the test ends. */
+function startOnItsOwn(t, file, args) {
+  const child = spawn(file, args, { detached: true, stdio: 'ignore' });
+  child.unref();
+  t.after(() => {
+    try {
+      process.kill(child.pid, 'SIGKILL');
+    } catch {
+      // It has ended.
+    }
+  });
+  return child;
+}
+
+/** Waits up to 10 s for `done()`. A busy machine can take a moment to start or end a process. */
+async function until(done) {
+  for (let tries = 0; tries < 100 && !done(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
+test('the search for left-behind sleeps finds its own sleeps, and no other process', async (t) => {
+  const marker = uniqueSleep();
+  // Processes that the old, unanchored pattern matched: a sleep whose length differs only at the `.`, and a shell whose command line holds the words.
+  const lookalike = startOnItsOwn(t, 'sleep', [marker.replace('.', '1')]);
+  const shell = startOnItsOwn(t, 'sh', ['-c', `sleep ${marker}; :`]);
+  // The shell's child is a `sleep <marker>` of its own: the search finds it, and neither the shell nor the look-alike.
+  await until(() => sleepsOf(marker).length > 0);
+  assert.equal(sleepsOf(marker).length, 1);
+  assert.ok(!sleepsOf(marker).includes(String(lookalike.pid)) && !sleepsOf(marker).includes(String(shell.pid)));
+  // A sleep left behind is found.
+  const left = startOnItsOwn(t, 'sleep', [marker]);
+  await until(() => sleepsOf(marker).includes(String(left.pid)));
+  assert.ok(sleepsOf(marker).includes(String(left.pid)), 'a left-behind sleep is found');
+  assert.equal(sleepsOf(marker).length, 2);
+});
+
 test('a call that passes its limit returns at its limit, also when a process that it started keeps its output open', async () => {
   // The shell's child sleeps on with the shell's output, as a process that `simctl spawn` starts in the simulator does.
-  const marker = `${30 + Math.floor(Math.random() * 1000) / 1000}`;
+  const marker = uniqueSleep();
   const started = Date.now();
   await assert.rejects(runWithLimit('sh', ['-c', `sleep ${marker} & sleep ${marker}`], 500), (error) => error.timedOut === true);
   assert.ok(Date.now() - started < 20_000, `the call returned after ${Date.now() - started}ms`);
-  // The whole process group was stopped: no sleep is left behind. A busy machine can take a moment to end it.
-  const { execFileSync } = await import('node:child_process');
-  const left = () => {
-    try {
-      return execFileSync('pgrep', ['-f', `sleep ${marker}`], { encoding: 'utf8' }).trim();
-    } catch {
-      return '';
-    }
-  };
-  for (let tries = 0; tries < 100 && left() !== ''; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(left(), '');
+  // The whole process group was stopped: no sleep is left behind.
+  await until(() => sleepsOf(marker).length === 0);
+  assert.deepEqual(sleepsOf(marker), []);
 });
 
 test("a call that ends gives its output, and one that fails gives its error's words", async () => {
