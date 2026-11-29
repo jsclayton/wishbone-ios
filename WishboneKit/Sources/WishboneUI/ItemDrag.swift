@@ -98,13 +98,12 @@ nonisolated public struct ItemDrag: Equatable, Identifiable, Sendable, Transfera
     self.init(id: id, reference: ItemReference(item: id, in: session), out: out)
   }
 
-  /// A representation that the drag has no value for. Its condition keeps it from being asked for.
-  private struct Absent: Error {}
-
+  /// A representation that the drag has no value for throws Foundation's "no value", with no error type of the app's.
+  /// Its condition keeps it from being asked for.
   public static var transferRepresentation: some TransferRepresentation {
     // The app's own targets: the reference, to this process only, as `ItemReference` gives it.
     ProxyRepresentation { (drag: ItemDrag) throws -> ItemReference in
-      guard let reference = drag.reference else { throw Absent() }
+      guard let reference = drag.reference else { throw CocoaError(.coderValueNotFound) }
       return reference
     }
     .visibility(.ownProcess)
@@ -112,7 +111,7 @@ nonisolated public struct ItemDrag: Equatable, Identifiable, Sendable, Transfera
     // Another app: the first store link, as a URL, when there is one, then the title, as text. The link is the web
     // address type only, as URL's own representation gives it, so the drag never offers a file's address.
     DataRepresentation(exportedContentType: .url) { (drag: ItemDrag) async throws -> Data in
-      guard let link = drag.out.link else { throw Absent() }
+      guard let link = drag.out.link else { throw CocoaError(.coderValueNotFound) }
       return try await link.exported(as: .url)
     }
     .exportingCondition { $0.out.link != nil }
