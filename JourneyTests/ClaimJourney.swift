@@ -101,7 +101,7 @@ nonisolated final class ClaimJourney: JourneyTestCase {
     // Mark bought is an unsent change: the toggle shows it at once, and the app sends it behind.
     bought.tap()
     let isOn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: bought)
-    if XCTWaiter().wait(for: [isOn], timeout: Self.toggleReadTimeout) != .completed {
+    if await XCTWaiter().fulfillment(of: [isOn], timeout: Self.toggleReadTimeout) != .completed {
       // The server and a screenshot say whether the app took the tap, so a failure tells a slow read from the app's.
       let onServer = try await robin.signedIn().get("/gifts/\(gift)")["is_bought"].bool == true
       let shown = "Giving after the bought toggle"
