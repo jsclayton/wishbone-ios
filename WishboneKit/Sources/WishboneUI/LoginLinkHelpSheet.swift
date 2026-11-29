@@ -45,6 +45,8 @@ struct LoginLinkHelpSheet: View {
         // The sheet closes by a button too, not by the swipe alone. The system gives the button its words.
         ToolbarItem(placement: .cancellationAction) {
           Button(role: .close) { dismiss() }
+            // Escape closes the sheet.
+            .keyboardShortcut(.cancelAction)
         }
       }
     }

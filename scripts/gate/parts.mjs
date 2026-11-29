@@ -61,6 +61,7 @@ export const shards = [
     tests: [
       'ScreenshotTests/testATimeOutWhileAScreenshotIsTakenIsHeldBackAndNoted',
       'ScreenshotTests/testOnlyXCTestsTimeOutIsHeldBackAndOnlyWhileAScreenshotIsTaken',
+      'KeyboardJourney/testKeyboardShortcuts',
       'SignOutJourney/testSignOut',
       'StateRecordLagTests/testOnlyTerminatesTimeOutOnTheAppsOwnClearedProcessIsALag',
     ],

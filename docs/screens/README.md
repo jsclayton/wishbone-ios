@@ -185,7 +185,14 @@ With a hardware keyboard, on every screen behind the tabs. Each shortcut repeats
 | Return | The form's main button |
 | Escape | Cancel a sheet |
 
+- Command-N does what the plus does. Command-1, Command-2, and Command-3 show the tab at its place, with its pushed pages: unlike a tap on the selected tab, a key never pops it.
+- While a sheet or an alert shows over the tabs, no shortcut of the tabs does anything. Each sheet takes the keyboard when it opens, so Escape reaches its Cancel or Done. A form's Cancel asks first when it has typed changes, as its button does.
+- In front of the tabs (the signed-out screen, a version block, and the profile gate), no shortcut of the tabs is there. Return and Escape still work in their forms and sheets.
+- In the system's list of shortcuts, each shows with its action's name: "Add item", "Home", "Lists", "Gifts", "Sync now", and "Settings".
+
 There is no cut, copy, or paste of items.
+
+**Provisional.** The name "Sync now" in the list of shortcuts.
 
 ### Web links
 

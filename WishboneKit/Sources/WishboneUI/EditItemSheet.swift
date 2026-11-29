@@ -143,6 +143,8 @@ private struct EditItemForm: View {
           } label: {
             Text("Cancel", bundle: #bundle)
           }
+          // Escape cancels the sheet, and asks first when the form has typed changes.
+          .keyboardShortcut(.cancelAction)
           .confirmationDialog(
             Text("Discard your changes?", bundle: #bundle), isPresented: $isConfirmingDiscard,
             titleVisibility: .visible

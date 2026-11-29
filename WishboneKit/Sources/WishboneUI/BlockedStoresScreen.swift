@@ -169,6 +169,7 @@ private struct BlockStoreForm: View {
         } label: {
           Text("Cancel", bundle: #bundle)
         }
+        .keyboardShortcut(.cancelAction)
         .disabled(isSaving)
       }
       ToolbarItem(placement: .confirmationAction) {
@@ -181,6 +182,8 @@ private struct BlockStoreForm: View {
             Text("Add", bundle: #bundle)
           }
         }
+        // Return adds the store, as the form's main button.
+        .keyboardShortcut(.defaultAction)
         .disabled(isSaving || typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
     }

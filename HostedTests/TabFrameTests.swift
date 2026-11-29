@@ -137,23 +137,30 @@ final class FrameWindow {
     @Bindable var owner: Owner
     let session: SessionModel
 
+    /// The device of the session, which Settings reads. Nil for a test that opens no Settings.
+    let device: Device?
+
     var body: some View {
-      TabFrame(session: session, place: $owner.place)
+      if let device {
+        TabFrame(session: session, place: $owner.place).environment(device)
+      } else {
+        TabFrame(session: session, place: $owner.place)
+      }
     }
   }
 
   private let owner = Owner()
-  private let window: UIWindow
+  let window: UIWindow
 
   var place: WindowPlace {
     get { owner.place }
     set { owner.place = newValue }
   }
 
-  init(session: SessionModel) throws {
+  init(session: SessionModel, device: Device? = nil) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     window = UIWindow(windowScene: scene)
-    let root = UIHostingController(rootView: Root(owner: owner, session: session))
+    let root = UIHostingController(rootView: Root(owner: owner, session: session, device: device))
     // The frame is as a narrow window has it, on any device: a tab bar at the bottom.
     root.traitOverrides.horizontalSizeClass = .compact
     window.rootViewController = root

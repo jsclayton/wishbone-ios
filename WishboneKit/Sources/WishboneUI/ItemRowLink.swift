@@ -95,10 +95,13 @@ struct ItemRowLink: View {
     .sheet(isPresented: $isEditing) {
       if let row {
         EditItemSheet(item: row, session: session)
+          // The sheet takes the keyboard, so Escape cancels it.
+          .takesTheKeyboard()
       }
     }
     .sheet(isPresented: $isMoving) {
       MoveToSheet(itemID: item.id, session: session)
+        .takesTheKeyboard()
     }
     .alert(DeleteItemWords.title(item: item.row.title), isPresented: $isConfirmingDelete) {
       Button(role: .destructive) {

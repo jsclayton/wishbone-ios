@@ -47,11 +47,14 @@ public struct SignedOutScreen: View {
     }
     .sheet(isPresented: $isShowingHelp) {
       LoginLinkHelpSheet()
+        // The sheet takes the keyboard, so Escape closes it.
+        .takesTheKeyboard()
     }
     .sheet(isPresented: $isShowingDiagnostics) {
       NavigationStack {
         ShareDiagnosticsScreen(place: .sheet)
       }
+      .takesTheKeyboard()
     }
     // The screen has shown the notice, so a person can turn diagnostics off before anything is sent. See "The
     // notice and the switch" in `docs/spec.md`.

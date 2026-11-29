@@ -49,6 +49,7 @@ struct MoveToSheet: View {
           } label: {
             Text("Cancel", bundle: #bundle)
           }
+          .keyboardShortcut(.cancelAction)
         }
       }
     }

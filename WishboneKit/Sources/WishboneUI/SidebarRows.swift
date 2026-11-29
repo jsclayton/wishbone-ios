@@ -187,6 +187,36 @@ struct SidebarShortcut: View {
       return true
     }
 
+    /// With a hardware keyboard, the row takes the focus as the sidebar's rows above it do: Tab and the arrow keys
+    /// reach it. UIKit's focus passes over a view of the app's own unless it asks for it.
+    override var canBecomeFocused: Bool { true }
+
+    /// Return, Enter, Space, or the system's select, on the focused row, open it, as a tap does.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      if !opens(presses) { super.pressesBegan(presses, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      if opens(presses) {
+        open()
+      } else {
+        super.pressesEnded(presses, with: event)
+      }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      if !opens(presses) { super.pressesCancelled(presses, with: event) }
+    }
+
+    /// Whether the presses open the row: a key that opens it, while the row has the focus.
+    private func opens(_ presses: Set<UIPress>) -> Bool {
+      isFocused
+        && presses.contains { press in
+          press.type == .select
+            || [.keyboardReturnOrEnter, .keypadEnter, .keyboardSpacebar].contains(press.key?.keyCode)
+        }
+    }
+
     /// The row dims while a finger is on it.
     override var isHighlighted: Bool {
       didSet { content.alpha = isHighlighted ? 0.5 : 1 }

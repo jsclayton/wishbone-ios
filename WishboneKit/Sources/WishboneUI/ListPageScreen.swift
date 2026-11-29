@@ -137,9 +137,12 @@ struct ListPageScreen: View {
     .cantReachLine(of: session)
     .sheet(isPresented: $isEditing) {
       EditListSheet(list: page.list, session: session)
+        // The sheet takes the keyboard, so Escape cancels it.
+        .takesTheKeyboard()
     }
     .sheet(isPresented: $isInviting) {
       InviteSheet(listID: page.list.id, session: session)
+        .takesTheKeyboard()
     }
     .alert(
       DeleteListWords.title(list: page.list.name), isPresented: $isConfirmingDelete

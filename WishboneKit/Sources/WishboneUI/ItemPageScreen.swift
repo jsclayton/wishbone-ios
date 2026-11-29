@@ -95,9 +95,12 @@ struct ItemPageScreen: View {
     }
     .sheet(isPresented: $isEditing) {
       EditItemSheet(item: page.item, session: session)
+        // The sheet takes the keyboard, so Escape cancels it.
+        .takesTheKeyboard()
     }
     .sheet(isPresented: $isMoving) {
       MoveToSheet(itemID: page.item.id, session: session)
+        .takesTheKeyboard()
     }
     .alert(DeleteItemWords.title(item: page.item.title), isPresented: $isConfirmingDelete) {
       Button(role: .destructive) {

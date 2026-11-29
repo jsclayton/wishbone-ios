@@ -62,6 +62,8 @@ struct ShareDiagnosticsScreen: View {
             } label: {
               Text("Done", bundle: #bundle)
             }
+            // Escape closes the sheet.
+            .keyboardShortcut(.cancelAction)
           }
         }
     }
