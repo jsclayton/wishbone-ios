@@ -31,7 +31,7 @@ function framesOf(thread, images) {
   return (thread?.frames ?? []).map((frame) => {
     const image = images[frame.imageIndex] ?? {};
     return {
-      symbol: frame.symbol ?? `${image.name ?? '???'} + ${frame.imageOffset}`,
+      symbol: typeof frame.symbol === 'string' ? frame.symbol : `${image.name ?? '???'} + ${frame.imageOffset}`,
       file: frame.sourceFile,
       line: frame.sourceLine,
       image: image.name,
@@ -60,9 +60,9 @@ export function readCrashReport(text) {
   }
   if (report === null || typeof report !== 'object' || !Array.isArray(report.threads)) return null;
   const images = Array.isArray(report.usedImages) ? report.usedImages : [];
-  const thread = report.threads[report.faultingThread] ?? report.threads.find((thread) => thread.triggered) ?? { frames: [] };
+  const thread = report.threads[report.faultingThread] ?? report.threads.find((thread) => thread?.triggered) ?? { frames: [] };
   const frames = framesOf(thread, images);
-  const main = report.threads.find((thread) => thread.queue === 'com.apple.main-thread') ?? report.threads[0];
+  const main = report.threads.find((thread) => thread?.queue === 'com.apple.main-thread') ?? report.threads[0];
   return {
     process: report.procName ?? null,
     signal: report.exception?.signal ?? null,
@@ -88,7 +88,7 @@ function shown(frame) {
  * When XCTest's stall handler aborted the process, the crashed thread says only that. So the summary names the
  * wait, and where the main thread was instead of coming back to it: its top frame, and then its first frames above
  * the wait, in the test's own code when it has some, or else outside the system's plumbing (the loader, dispatch,
- * the run loop).
+ * the run loop). It says the wait was on the main thread only when an XCTest frame is on that thread.
  */
 export function crashSummary(report, count = 3) {
   const signal = report.signal ?? report.exception ?? 'a crash';
@@ -115,7 +115,7 @@ function stalledSummary(report, name, signal, count) {
   }
   return (
     `${name} crashed (${signal}) in XCTest's stall handler${handler === undefined ? '' : ` (${handler.symbol})`}: ` +
-    `a wait on its main thread${wait === undefined ? '' : `, in ${wait.symbol},`} passed its time-out${where}`
+    `a wait${waitsAt < 0 ? '' : ' on its main thread'}${wait === undefined ? '' : `, in ${wait.symbol},`} passed its time-out${where}`
   );
 }
 

@@ -80,6 +80,28 @@ test("the summary of a stalled wait shows the test's own frames on the main thre
   assert.match(crashSummary(report), /a wait on its main thread passed its time-out, and the main thread was still at semaphore_wait_trap \(libsystem_kernel\.dylib\), in Journey\.waitForever\(\) \(Journey\.swift:12\)$/);
 });
 
+test("the summary of a stalled wait says the main thread waited only when XCTest's wait is on it", () => {
+  const main = [
+    { symbol: 'mach_msg2_trap', image: 'kernel' },
+    { symbol: '-[NSBundle loadAndReturnError:]', image: 'foundation' },
+  ];
+  const report = readCrashReport(crashReport({ process: 'JourneyTests-Runner', binary: 'JourneyTests', ...stalledWaitCrash, main }));
+  assert.match(crashSummary(report), /: a wait passed its time-out, and the main thread was still at mach_msg2_trap \(libsystem_kernel\.dylib\), in -\[NSBundle loadAndReturnError:\]$/);
+});
+
+test('a report with a null thread or a symbol that is not text is read and shown, not dropped', () => {
+  const text = crashReport({ process: 'JourneyTests-Runner', binary: 'JourneyTests', ...stalledWaitCrash });
+  const end = text.indexOf('\n');
+  const body = JSON.parse(text.slice(end + 1));
+  body.threads.unshift(null);
+  body.faultingThread = 7;
+  body.threads[2].frames[3].symbol = 42;
+  const report = readCrashReport(`${text.slice(0, end)}\n${JSON.stringify(body)}`);
+  assert.equal(report.stalled, true);
+  assert.equal(report.frames[3].symbol, 'XCTestCore + 1024');
+  assert.match(crashSummary(report), /^JourneyTests-Runner crashed \(SIGABRT\) in XCTest's stall handler \(__52-\[XCTWaiter\(StallHandling\) handleStalledWait:after:\]_block_invoke\): a wait on its main thread, in -\[XCAXClient_iOS _loadAccessibility:\],/);
+});
+
 test('a file that is not a crash report reads as none', () => {
   assert.equal(readCrashReport('{"bug_type":"288"}\n{"what":"a hang report"}\n'), null);
   assert.equal(readCrashReport('{"bug_type":"309"}\nnot JSON'), null);
