@@ -101,11 +101,32 @@ nonisolated final class ClaimJourney: JourneyTestCase {
     // Mark bought is an unsent change: the toggle shows it at once, and the app sends it behind.
     bought.tap()
     let isOn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: bought)
-    XCTAssertEqual(XCTWaiter().wait(for: [isOn], timeout: 10), .completed, "The toggle didn't show the gift bought.")
+    if await XCTWaiter().fulfillment(of: [isOn], timeout: Self.toggleReadTimeout) != .completed {
+      // The server and a screenshot say whether the app took the tap, so a failure tells a slow read from the app's.
+      let onServer = try await robin.signedIn().get("/gifts/\(gift)")["is_bought"].bool == true
+      let shown = "Giving after the bought toggle"
+      if let taken = try? await Screenshot.take(of: app, showing: shown) {
+        let attachment = XCTAttachment(screenshot: taken.screenshot)
+        attachment.name = shown
+        attachment.lifetime = .keepAlways
+        add(attachment)
+      }
+      throw AuditError(
+        "The toggle didn't show the gift bought in \(Int(Self.toggleReadTimeout)) seconds. The server "
+          + (onServer ? "has the gift bought, so the app took the tap." : "doesn't have the gift bought."))
+    }
     let isBought = try await isBoughtOnServer(gift, as: robin)
     XCTAssertTrue(isBought, "The server doesn't have the gift bought.")
     await end(app, in: "ClaimJourney")
   }
+
+  /// How long the journey waits for the toggle to read as on. On 2026-11-27, in CI run 45984048541 attempt 1, the
+  /// tap landed on the switch, and the screen recording shows the switch on and the row "Bought" within about 0.4
+  /// seconds. But XCTest's one query of the switch didn't answer in the journey's 10 seconds, so the journey failed
+  /// with the app right. On a slow runner, one query of the app has taken about 100 seconds, and XCTest gives up on a
+  /// query only after about 90. A wait for a state that comes ends when it comes, so a long limit costs a passing run
+  /// nothing, and a query that XCTest gives up on fails with XCTest's own words.
+  private static let toggleReadTimeout: TimeInterval = 120
 
   /// Whether the server has the giver's gift bought. The app sends the change behind the toggle, so this asks until
   /// the server has it, and gives up after a long time.
