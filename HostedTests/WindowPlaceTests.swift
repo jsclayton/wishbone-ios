@@ -133,7 +133,7 @@ struct WindowPlaceTests {
     // Another page, and a page that is further down, push as ever.
     place[pagesOn: .lists].append(.list(id: "3"))
     #expect(place[pagesOn: .lists] == [.list(id: "3"), .item(id: "7"), .item(id: "8"), .list(id: "3")])
-    // Back pops, and a restore keeps what it is given.
+    // Back pops the top page.
     place[pagesOn: .lists].removeLast()
     #expect(place[pagesOn: .lists] == [.list(id: "3"), .item(id: "7"), .item(id: "8")])
   }

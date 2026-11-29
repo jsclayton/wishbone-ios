@@ -125,6 +125,9 @@ struct ItemRowLink: View {
   private func claim() async {
     guard !isClaiming else { return }
     isClaiming = true
+    // The list's menu offers no I'll get this while the claim waits, as the row's own actions don't.
+    requests?.claimStarted(on: item.id)
+    defer { requests?.claimEnded(on: item.id) }
     said = nil
     let outcome = await session.claim(item: item.id)
     isClaiming = false
@@ -168,7 +171,20 @@ final class ItemRowRequests {
   /// The latest request.
   private(set) var request: Request?
 
+  /// The items whose row's claim waits for the server. The menu offers no I'll get this on them.
+  private(set) var claiming: Set<String> = []
+
   private var serial = 0
+
+  /// The row of the item started a claim, which waits for the server.
+  func claimStarted(on itemID: String) {
+    claiming.insert(itemID)
+  }
+
+  /// The row's claim ended, with a gift or without one.
+  func claimEnded(on itemID: String) {
+    claiming.remove(itemID)
+  }
 
   /// Asks the item's row to do the action.
   func ask(_ action: Action, of itemID: String) {
@@ -219,7 +235,7 @@ private struct ItemRowMenu: View {
 
   var body: some View {
     let row = session.item(id: itemID)
-    if session.offersClaim(onItem: itemID) {
+    if session.offersClaim(onItem: itemID) && !requests.claiming.contains(itemID) {
       ClaimButton { requests.ask(.claim, of: itemID) }
     }
     if session.moveTargets(ofItem: itemID) != nil {

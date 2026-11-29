@@ -12,8 +12,8 @@ import XCTest
 ///   another puts it there, and the server has the same order. A drag of an item onto another list's row in the
 ///   sidebar moves it to the end of that list, and the item leaves the page.
 /// - **A window with the tab bar,** as on an iPhone: on the list's page, a tap on an item's row opens its page once,
-///   a long press opens the row's context menu, and a drag of an item above another puts it there. The menu and the
-///   drag share the press.
+///   a long press opens the row's context menu, whose Move to… opens the picker, and a drag of an item above another
+///   puts it there. The menu and the drag share the press.
 /// - Either way, with the list sorted by price, a drag to another place on the page changes nothing: a list in another
 ///   order takes no reorder.
 /// - **Two windows side by side,** where the system has Windowed Apps (an iPad's Multitasking setting): the journey
@@ -163,13 +163,17 @@ nonisolated final class DragJourney: JourneyTestCase {
     // A tap opens the item's page, once: one Back shows the list's page again.
     try openAndGoBack(cap, on: primary, in: app)
 
-    // A long press opens the row's context menu.
+    // A long press opens the row's context menu, and its Move to… opens the picker, as on the item's page. The menu is
+    // the list's, and it asks the row to open its sheet: one action proves the way, which every action of the menu
+    // shares. Cancel closes the picker, and nothing moves.
     row(ball, in: app).press(forDuration: 1.5)
     let moveTo = app.buttons[Audit.words("Move to…")].firstMatch
     XCTAssertTrue(moveTo.waitForExistence(timeout: 10), "A long press on an item's row didn't open its context menu.")
-    // A tap outside the menu closes it.
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
-    XCTAssertTrue(moveTo.waitForNonExistence(timeout: 10), "The row's context menu didn't close.")
+    moveTo.tap()
+    let picker = app.navigationBars[Audit.words("Move to…")]
+    XCTAssertTrue(picker.waitForExistence(timeout: 10), "Move to… in the row's context menu didn't open the picker.")
+    picker.buttons[Audit.words("Cancel")].tap()
+    XCTAssertTrue(picker.waitForNonExistence(timeout: 10), "Cancel didn't close the Move to… picker.")
 
     // A drag of Cap onto the top of Ball puts Cap first, at once and on the server: the menu doesn't stop the drag.
     drag(row(cap, in: app), to: row(ball, in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
@@ -195,6 +199,8 @@ nonisolated final class DragJourney: JourneyTestCase {
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     defer { app.terminate() }
     let tiled = try await tile("Left", in: springboard, at: 0.25)
+    // From here, the windows go back as they were however the journey ends, so the next journey doesn't start tiled.
+    defer { closeAndFill(springboard) }
     XCTAssertTrue(tiled, "The system showed window controls, and then none.")
     XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30), "The window on the left has no tab bar.")
     // The Lists tab, by its keyboard shortcut. Then Toys in a new window, from its row's context menu.
@@ -208,7 +214,6 @@ nonisolated final class DragJourney: JourneyTestCase {
     XCTAssertTrue(row(egg.title, in: app).waitForExistence(timeout: 30), "The new window doesn't show Toys.")
     _ = try await tile("Right", in: springboard, at: 0.75)
     try await touchTop(of: 0.25, in: springboard)
-    defer { closeAndFill(springboard) }
 
     // Dana's list in the window on the left.
     listRow(primary, of: dana, in: app).tap()
@@ -268,14 +273,19 @@ nonisolated final class DragJourney: JourneyTestCase {
     try await Task.sleep(for: .seconds(1))
   }
 
-  /// Closes the window on the right, and fills the screen with the one on the left, as the next journey expects.
+  /// Closes the window on the right, if there are two, and fills the screen with the one on the left, as the next
+  /// journey expects.
   @MainActor
   private func closeAndFill(_ springboard: XCUIApplication) {
     let controls = springboard.buttons.matching(identifier: Self.windowControls)
-    let right = controls.allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX }
-    right?.tap()
-    let close = springboard.buttons["Close-button"].firstMatch
-    if close.waitForExistence(timeout: 10) { close.tap() }
+    // With two windows, the one on the right closes. With one, as after a failure before the second opened, nothing
+    // closes.
+    let windows = controls.allElementsBoundByIndex
+    if windows.count >= 2, let right = windows.max(by: { $0.frame.minX < $1.frame.minX }) {
+      right.tap()
+      let close = springboard.buttons["Close-button"].firstMatch
+      if close.waitForExistence(timeout: 10) { close.tap() }
+    }
     let left = controls.firstMatch
     guard left.waitForExistence(timeout: 10) else { return }
     left.tap()
