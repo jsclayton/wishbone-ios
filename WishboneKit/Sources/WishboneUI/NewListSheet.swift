@@ -7,7 +7,7 @@ import WishboneSession
 /// `docs/screens/lists.md`, and "A new list for a child" in `docs/spec.md`.
 ///
 /// **Provisional.** Plain default: a system form in a sheet, with Cancel and Save in the toolbar, as Edit list is. A
-/// swipe down doesn't close the sheet while it has typed changes: Cancel asks first.
+/// swipe down doesn't close the sheet while it has typed changes: Cancel asks first, and so does the window before it closes.
 struct NewListSheet: View {
   let session: SessionModel
 
@@ -77,7 +77,7 @@ struct NewListSheet: View {
       #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
       #endif
-      .interactiveDismissDisabled(draft.hasTypedChanges)
+      .holdsTypedChanges(draft.hasTypedChanges, as: .changes)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button {

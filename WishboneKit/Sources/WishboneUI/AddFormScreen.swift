@@ -140,9 +140,10 @@ struct AddFormScreen: View {
     }
     .navigationTitle(Text("Add item", bundle: #bundle))
     .navigationBarBackButtonHidden(hasChanges)
-    // In a list's sheet, a swipe down doesn't close the sheet while the form has typed changes: Back asks first.
-    // On the Add screen's place, there is no sheet, and this does nothing.
-    .interactiveDismissDisabled(hasChanges)
+    // In a list's sheet, a swipe down doesn't close the sheet while the form has typed changes: Back asks first. And
+    // the window asks before it closes. A form that a search or a drop filled in holds typed changes only once the
+    // user changes it: it opened with what the search filled in.
+    .holdsTypedChanges(hasChanges, as: .newItem)
     .disabled(isAdding)
     .toolbar {
       if let cancel {

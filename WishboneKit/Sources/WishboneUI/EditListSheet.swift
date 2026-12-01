@@ -6,7 +6,7 @@ import WishboneSession
 /// window, and reaches the instance when it answers. See "Edit list" in `docs/screens/list.md`.
 ///
 /// **Provisional.** Plain default: a system form in a sheet, with Cancel and Save in the toolbar. A swipe down
-/// doesn't close the sheet while it has typed changes: Cancel asks first.
+/// doesn't close the sheet while it has typed changes: Cancel asks first, and so does the window before it closes.
 struct EditListSheet: View {
   let list: ListRow
   let session: SessionModel
@@ -53,7 +53,7 @@ struct EditListSheet: View {
       #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
       #endif
-      .interactiveDismissDisabled(hasChanges)
+      .holdsTypedChanges(hasChanges, as: .changes)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button {

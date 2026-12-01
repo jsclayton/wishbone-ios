@@ -47,6 +47,8 @@ struct WishboneApp: App {
         // Open in New Window, where the system allows several windows of the app. It is read as each window opens:
         // at the app's start, UIKit doesn't know yet.
         .environment(\.newWindow, .app)
+        // The window asks before it closes while one of its forms holds typed changes. See `WindowClosing.swift`.
+        .asksBeforeClosing()
         // Each window follows the storefront while it is open.
         .task { await support.follow() }
         .modifier(ScenePhaseBreadcrumbs(diagnostics: diagnostics.reporter))

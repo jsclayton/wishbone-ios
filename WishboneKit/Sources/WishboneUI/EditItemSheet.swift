@@ -18,7 +18,7 @@ import WishboneSession
 /// **Provisional.** Plain default: a system form in a sheet, in the order of the screen's spec, with Cancel and Save
 /// in the toolbar. Each photo is a row with its picture, "Primary photo" or Make primary, and Remove. Each store link
 /// is a row with its store, its price in a field, and Remove, then a field for a pasted address and Add link. A
-/// swipe down doesn't close the sheet while it has typed changes: Cancel asks first.
+/// swipe down doesn't close the sheet while it has typed changes: Cancel asks first, and so does the window before it closes.
 ///
 /// The sheet opens with the draft that the session gives (`SessionModel.editDraft(ofItem:)`): it has the photos whose
 /// uploads wait, so the user can keep, remove or pick each one, and Save never drops one that the sheet didn't show.
@@ -135,7 +135,7 @@ private struct EditItemForm: View {
       #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
       #endif
-      .interactiveDismissDisabled(hasChanges)
+      .holdsTypedChanges(hasChanges, as: .changes)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button {
