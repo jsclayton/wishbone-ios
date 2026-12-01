@@ -5,8 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-import { allowedKnownIssues, allowedSkips } from './steps.mjs';
+import { shards } from './parts.mjs';
+import { allowedKnownIssues, allowedSkips, gateSteps, shardLimitMs, shardRunAgainMs } from './steps.mjs';
 import { busySpindump, stalledSpindump } from './spindump-fixture.mjs';
 import { idleMainCpuS, idleMainShare, stallGapMs } from './spindump.mjs';
 import { testResults } from './xcresult-fixture.mjs';
@@ -667,6 +669,27 @@ test('journeys that fail with the launch flake run again once, keep the first ru
   assert.deepEqual(lines, [
     `  ${signIn}: XCTest gave up on the launch (the named flake "${launchFlake.name}"), so this run of the journeys runs again, once. The first run is in first.xcresult and first.log.`,
   ]);
+});
+
+test("a shard's simulator step grows its limit at the line of a run again, and not at a run that doesn't run again", async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const said = async (...outcomes) => {
+    const lines = [];
+    await runAgainOnFlake(journeysRuns(...outcomes).runOnce, { keep: () => ['first.xcresult'], say: (line) => lines.push(line) });
+    return lines;
+  };
+  const again = [...(await said('flake', 'pass')), ...(await said('hang', 'pass'))];
+  const notAgain = await said('fail');
+  assert.equal(again.length, 2);
+  for (const shard of shards) {
+    const step = gateSteps({ root, runDirectory: '/run', part: shard.name }).find((one) => one.name === 'simulator');
+    assert.equal(step.limitMs, shardLimitMs[shard.name]);
+    assert.equal(step.grow.byMs, shardRunAgainMs[shard.name], `${shard.name} grows by its own time`);
+    for (const line of again) assert.ok(step.grow.when(line), `${shard.name} grows at: ${line}`);
+    for (const line of notAgain) assert.ok(!step.grow.when(line), `${shard.name} doesn't grow at: ${line}`);
+  }
+  const whole = gateSteps({ root, runDirectory: '/run' }).find((one) => one.name === 'simulator');
+  assert.equal(whole.grow, undefined, "`just gate`'s simulator step keeps its limit");
 });
 
 test('journeys that fail with the launch flake twice are red: they run again only once', async () => {

@@ -9,7 +9,7 @@ import { acknowledgementsFile } from '../acknowledgements.mjs';
 import { builtServerProblem } from '../server/build.mjs';
 import { parts, shardNamed, shardProblem } from './parts.mjs';
 import { checkEventStream } from './reading.mjs';
-import { resultBundles, shutDownSimulator } from './simulator.mjs';
+import { resultBundles, runAgainWords, shutDownSimulator } from './simulator.mjs';
 import { checkResultBundles } from './xcresult.mjs';
 
 const minute = 60_000;
@@ -40,19 +40,40 @@ export const allowedKnownIssues = [
 /**
  * The limit of the simulator step of each shard of the journeys (parts.mjs), when CI runs the shards side by side.
  * Each shard's step has the simulator's start, the hosted tests if the shard has them, and its journeys, twice: in
- * the four settings, and in the double-length pseudo-language. A shard boots its simulator while its job sets up,
- * so the start took seconds in run 45885449080, not about 6 minutes. The shard that builds the package boots in its
- * step. journeys-1 holds the journeys that share ClaimJourney's screens: from their times in run 45885449080, about
- * 33 minutes of tests, and about 37 minutes for the step. The other shards are about 15 to 20 minutes. Each limit is
- * about twice that, so that it holds a second run of its journeys in the four settings for the named flake "the
- * app's launch gets no process ID on a busy machine", and a resend for the named flake "a change of setting doesn't
- * show in the app".
+ * the four settings, and in the double-length pseudo-language. In the Gate runs from 2026-11-29 to 2026-12-01
+ * (46213145849, 46304125655, 46304127883 and 46622243173; journeys-1 in three of them, because its job in
+ * 46304125655 was cancelled), the step of journeys-1 took 24m20s to 42m49s, with up to 30m in the four settings and
+ * 8m04s in double length, and the others 11m13s to 29m06s, with up to 19m54s in the four settings and 7m35s in
+ * double length. Each limit holds the step with a resend for the named flake "a change of setting doesn't show in
+ * the app", but not a run of the journeys again: that grows the limit (`shardRunAgainMs`).
  */
 export const shardLimitMs = {
   'journeys-1': 70 * minute,
   'journeys-2': 40 * minute,
   'journeys-3': 40 * minute,
   'journeys-4': 40 * minute,
+};
+
+/**
+ * The time that a shard's simulator step gets on top of its limit, once, when it runs a run of its journeys again for
+ * a named flake (`runAgainOnFlake` in simulator.mjs). Each of the step's two runs of the journeys, in the four
+ * settings and in double length, can run again once, so a step can run two runs again. The limit grows once, at the
+ * first run again, and is sized for one: a run again repeats the run that failed, and after the named flake "the
+ * gate's simulator shuts down during the journeys" it starts the simulator again first, about 2 to 6 minutes on CI.
+ * So each is the shard's slowest run of its journeys in the four settings in those runs (journeys-1 30 minutes, the
+ * others about 20), and 10 minutes for a start again and a slower second run. A second run again, in double length,
+ * fits in what is left with those runs' numbers: the slowest step, a run again of the slowest run in the four
+ * settings, and one of the slowest run in double length, make about 43 + 30 + 8 = 81 minutes for journeys-1 against
+ * 110, and about 29 + 20 + 8 = 57 for the others against 70. Seen in run 46622243173 attempt 1: journeys-4's run in
+ * the four settings failed after 18m08s, ran again in 12m49s, and the step stopped at its limit of 40 minutes before
+ * its run in double length. With 30 more, it would have ended at about 47 minutes. The limit grows only for a run
+ * again, so a step that hangs with no run again is still stopped at its own limit.
+ */
+export const shardRunAgainMs = {
+  'journeys-1': 40 * minute,
+  'journeys-2': 30 * minute,
+  'journeys-3': 30 * minute,
+  'journeys-4': 30 * minute,
 };
 
 /**
@@ -153,8 +174,12 @@ export function gateSteps({ root, runDirectory, part }) {
       // then fails late costs nearly as much again. The named flake "a change of setting doesn't show in the app" sends
       // a change again: about 1m30s when one resend works, and up to about 5 minutes. So the step holds about 19
       // audited screens with one such second run and one resend, and about 40 with neither. A shard has its own
-      // limit, in `shardLimitMs`.
+      // limit, in `shardLimitMs`, and a run again grows it.
       limitMs: shard === undefined ? 60 * minute : shardLimitMs[shard.name],
+      // A shard's run of the journeys again for a named flake grows its limit, once (`shardRunAgainMs`).
+      ...(shard === undefined
+        ? {}
+        : { grow: { when: (line) => line.includes(runAgainWords), byMs: shardRunAgainMs[shard.name], what: 'a run of the journeys again' } }),
       slot: true,
       counts: ['hosted', 'ui'],
       check: ({ exit }) => {

@@ -376,6 +376,30 @@ test("a step's `after` runs however the step ends: it passes, it fails, or it is
   }
 });
 
+test("a step whose limit grew is held to the grown limit, and its line says what the time is for", async (t) => {
+  const minute = 60_000;
+  const grow = { when: (line) => line === 'it runs again.', byMs: 30 * minute, what: 'a run again' };
+  const { options, lines } = gateIn(t);
+  const passed = await runGate({ ...options, steps: [{ name: 'simulator', command: ['echo', 'it runs again.'], limitMs: 40 * minute, grow }] });
+  assert.equal(passed.ok, true);
+  assert.ok(
+    lines().some((line) => /^── simulator passed in \S+, 0% of its limit of 70m00s \(40m00s, and 30m00s more for a run again\)$/.test(line)),
+    lines().join('\n'),
+  );
+  const timesFile = readFileSync(options.timesFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(timesFile.at(-1).limits.simulator, 70 * minute, 'the run records the grown limit');
+
+  const quiet = gateIn(t);
+  const kept = await runGate({ ...quiet.options, steps: [{ name: 'simulator', command: ['echo', 'it runs.'], limitMs: 40 * minute, grow }] });
+  assert.equal(kept.ok, true);
+  assert.ok(quiet.lines().some((line) => /^── simulator passed in \S+, 0% of its limit of 40m00s$/.test(line)), quiet.lines().join('\n'));
+
+  const stopped = gateIn(t);
+  const small = { ...grow, byMs: 200 };
+  const failed = await runGate({ ...stopped.options, steps: [{ name: 'simulator', command: ['sh', '-c', 'echo it runs again.; sleep 60'], limitMs: 200, grow: small }] });
+  assert.match(failed.line, /^GATE FAIL step 1 \(simulator\): stopped at its limit of \S+ \(\S+, and \S+ more for a run again\) \(log: /);
+});
+
 test("a step's `after` doesn't run for a step that is skipped", async (t) => {
   const { options } = gateIn(t);
   let ran = 0;
@@ -404,12 +428,19 @@ test("each Gate job's limit in CI is above the sum of its part's step limits and
   assert.deepEqual(Object.keys(jobs), partNames, 'each part has its job');
   assert.ok(jobLimits('gate-journeys').steps >= 7, "the journeys job's own steps' limits are counted");
   for (const part of partNames) {
-    const sum = gateSteps({ root, runDirectory: '/run', part }).reduce((total, step) => total + step.limitMs / 60_000, 0);
+    // A limit that can grow counts at its largest.
+    const sum = gateSteps({ root, runDirectory: '/run', part }).reduce((total, step) => total + (step.limitMs + (step.grow?.byMs ?? 0)) / 60_000, 0);
     const { minutes, steps } = jobLimits(jobs[part]);
     assert.ok(minutes >= sum + steps + 10, `${jobs[part]}'s ${minutes} minutes are not 10 above the ${sum} of the part ${part} and the ${steps} of the job's own steps`);
   }
   // Each limit is in whole minutes, so the sums above are whole too.
   for (const step of gateSteps({ root, runDirectory: '/run' })) assert.equal(step.limitMs % 60_000, 0, `${step.name}'s limit is in whole minutes`);
+  for (const part of partNames) {
+    for (const step of gateSteps({ root, runDirectory: '/run', part })) {
+      assert.equal(step.limitMs % 60_000, 0, `${step.name}'s limit is in whole minutes`);
+      assert.equal((step.grow?.byMs ?? 0) % 60_000, 0, `${step.name}'s growth is in whole minutes`);
+    }
+  }
 });
 
 // Swift Testing starts every test of a process at once, unless a width caps it. A test's time limit counts only

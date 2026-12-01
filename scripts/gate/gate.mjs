@@ -10,6 +10,8 @@
 //   the names of its tests, by count, where it has them (`{ ui: [...] }`).
 // - `after()`: runs when the step has ended, however it ended: it passed, it failed, it was stopped at its limit,
 //   or the gate was interrupted. It stops what the step started and doesn't own, such as a simulator.
+// - `grow`: `{ when(line), byMs, what }`. The first line of the step's output that `when` takes grows the step's
+//   limit by `byMs`, once (see step.mjs). `what` names what the time is for, in the step's last line.
 // - `crashes(report)`: says whether a crash report (see crashes.mjs) is of one of the step's test processes. When
 //   the step fails, the gate keeps each such report written since the step started in the run's folder, and the
 //   failure line says where the first crashed.
@@ -140,16 +142,19 @@ export async function runGate({
       let result;
       try {
         const env = step.slot ? { ...process.env, [slotHeldVariable]: '1' } : undefined;
-        result = await runStep({ command: step.command, limitMs: step.limitMs, logPath, cwd: root, env, signal, echo: out, onStart: (pid) => slot?.watch(pid) });
+        result = await runStep({ command: step.command, limitMs: step.limitMs, grow: step.grow, logPath, cwd: root, env, signal, echo: out, onStart: (pid) => slot?.watch(pid) });
       } finally {
         await step.after?.();
       }
       slot?.forget(result.pid);
       times[step.name] = result.ms;
-      limits[step.name] = step.limitMs;
+      // A limit that grew is the step's limit: what the step was held to, and what its time is held against.
+      const limitMs = result.limitMs ?? step.limitMs;
+      const grew = result.grown ? ` (${duration(step.limitMs)}, and ${duration(limitMs - step.limitMs)} more for ${step.grow.what})` : '';
+      limits[step.name] = limitMs;
 
       if (result.interrupted) fail('interrupted');
-      else if (result.timedOut) fail(`stopped at its limit of ${duration(step.limitMs)} (log: ${logName})`);
+      else if (result.timedOut) fail(`stopped at its limit of ${duration(limitMs)}${grew} (log: ${logName})`);
       else {
         const checked = (await step.check?.({ exit: result.exit, logPath })) ?? {};
         Object.assign(counts, checked.counts);
@@ -167,7 +172,7 @@ export async function runGate({
       }
       if (failure !== null) break;
       // The time against the limit, so that a step that comes near its limit shows before it fails.
-      say(`── ${step.name} passed in ${usedOfLimit(result.ms, step.limitMs)}`);
+      say(`── ${step.name} passed in ${usedOfLimit(result.ms, limitMs)}${grew}`);
     }
   } catch (error) {
     failure ??= `${place}: ${error.message}`;

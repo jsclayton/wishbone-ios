@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -29,15 +29,34 @@ function isAlive(pid) {
 const noLimitMs = 60 * 60_000;
 const longWaitMs = 120_000;
 
-/** A limit that the test passes by hand: `limit.pass()` does what the limit's clock does when the time is up. */
+/**
+ * A limit that the test passes by hand. `limit.clocks` is each clock that the step started, in order, as
+ * `{ ms, cancelled, fire() }`: `fire()` does what a timer does when its time is up, and a cancelled clock's does
+ * nothing, as a cleared timer's. `limit.pass()` fires the last clock, `limit.started` is each clock's time, and
+ * `limit.running()` says whether the last clock still runs.
+ */
 function limitByHand() {
-  let onLimit = null;
+  const clocks = [];
   return {
-    startLimit: (ms, fire) => {
-      onLimit = fire;
-      return () => (onLimit = null);
+    startLimit: (ms, onLimit) => {
+      const clock = {
+        ms,
+        cancelled: false,
+        fire: () => {
+          if (!clock.cancelled) onLimit();
+        },
+      };
+      clocks.push(clock);
+      return () => {
+        clock.cancelled = true;
+      };
     },
-    pass: () => onLimit?.(),
+    pass: () => clocks.at(-1)?.fire(),
+    running: () => clocks.length > 0 && !clocks.at(-1).cancelled,
+    clocks,
+    get started() {
+      return clocks.map((clock) => clock.ms);
+    },
   };
 }
 
@@ -120,6 +139,104 @@ test('a step past its limit is stopped, with its child processes', async (t) => 
   // Its children sleep for 60 s, so a step that ran to its end took longer than that.
   assert.ok(result.ms < 60_000, `the step stopped at its limit, not at its end (${result.ms} ms)`);
   assert.deepEqual(pids.filter(isAlive), [], 'no process is left');
+});
+
+/** Waits until `ready()` is true, or fails after a long wait. */
+async function until(ready, what) {
+  for (const deadline = Date.now() + longWaitMs; Date.now() < deadline; await sleep(20)) if (ready()) return;
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+/** Makes each file in `files` that isn't there yet, so a step that waits on one can go on. */
+function release(...files) {
+  for (const file of files) if (!existsSync(file)) writeFileSync(file, '');
+}
+
+test("a step's limit grows once, from the step's start, when the step writes the line that grows it, even in two pieces", async (t) => {
+  const folder = scratch(t);
+  const [half, go1, wrote1, go2, wrote2, done] = ['half', 'go1', 'wrote1', 'go2', 'wrote2', 'done'].map((name) => path.join(folder, name));
+  const wait = (file) => `while [ ! -e "${file}" ]; do sleep 0.05; done`;
+  // The step writes its line a second after it starts, so a clock counted from the line, not from the step's
+  // start, is a second longer. The line comes in two writes, and the test lets the second go only when the first is
+  // read, so the line comes in two chunks. A second such line comes after the limit has grown. Then the step waits.
+  const script = [
+    'echo before',
+    'sleep 1',
+    "printf 'it runs '",
+    `touch "${half}"`,
+    wait(go1),
+    "printf 'again.\\n'",
+    `touch "${wrote1}"`,
+    wait(go2),
+    "echo 'it runs again.'",
+    `touch "${wrote2}"`,
+    wait(done),
+  ].join('; ');
+  const limit = limitByHand();
+  const minute = 60_000;
+  const grow = { when: (line) => line === 'it runs again.', byMs: 30 * minute };
+  const running = runStep({ command: ['sh', '-c', script], limitMs: 40 * minute, grow, echo: null, startLimit: limit.startLimit });
+  // A failed assertion must still let the step end, and wait for it before the folder goes, or the step waits for
+  // its files forever and the test run with it.
+  let result;
+  try {
+    await until(() => existsSync(half), 'the step to write half of its line');
+    // Give the step's reader a moment to read the half line.
+    await sleep(200);
+    assert.deepEqual(limit.started, [40 * minute], 'half a line does not grow the limit');
+    release(go1);
+    await until(() => existsSync(wrote1), 'the step to end its line');
+    await until(() => limit.started.length === 2, 'the limit to grow at the line in two pieces');
+    assert.equal(limit.clocks[0].cancelled, true, 'the first clock is cancelled when the limit grows');
+    assert.ok(limit.started[1] > 69 * minute && limit.started[1] <= 70 * minute - 1000, `the clock starts again for what is left of 70 minutes from the step's start (${limit.started[1]} ms)`);
+    assert.ok(limit.running(), 'the grown limit runs');
+    // The first clock's time comes, as a timer that was not cleared would: the step goes on.
+    limit.clocks[0].fire();
+    release(go2);
+    await until(() => existsSync(wrote2), 'the step to write the line again');
+  } finally {
+    release(go1, go2, done);
+    result = await running;
+  }
+  assert.equal(limit.started.length, 2, 'the limit grows once');
+  assert.equal(result.timedOut, false, "the first clock's time doesn't stop the step");
+  assert.equal(result.exit, 0);
+  assert.equal(result.grown, true);
+  assert.equal(result.limitMs, 70 * minute);
+  assert.equal(limit.running(), false, 'the clock stops when the step ends');
+});
+
+test("a step that writes the line after it passed its limit doesn't grow it", async (t) => {
+  const folder = scratch(t);
+  const ready = path.join(folder, 'ready');
+  // When the step is asked to stop, it writes the line, and then ends.
+  const script = `trap 'echo "it runs again."; exit 1' TERM; touch "${ready}"; while true; do sleep 0.05; done`;
+  const limit = limitByHand();
+  const grow = { when: (line) => line === 'it runs again.', byMs: noLimitMs };
+  const lines = [];
+  const echo = { write: (chunk) => lines.push(chunk.toString('utf8')) };
+  const running = runStep({ command: ['sh', '-c', script], limitMs: 400, grow, echo, graceMs: 2000, startLimit: limit.startLimit });
+  await until(() => existsSync(ready), 'the step to start');
+  limit.pass();
+  const result = await running;
+  assert.ok(lines.join('').includes('it runs again.'), 'the step wrote the line as it stopped');
+  assert.equal(result.timedOut, true);
+  assert.equal(result.grown, false);
+  assert.equal(result.limitMs, 400);
+  assert.deepEqual(limit.started, [400]);
+});
+
+test("a step that doesn't write the line keeps its limit, and is stopped at it", async (t) => {
+  const limit = limitByHand();
+  const grow = { when: (line) => line === 'it runs again.', byMs: noLimitMs };
+  const running = runStep({ command: ['sh', '-c', 'echo it runs; sleep 60'], limitMs: 400, grow, echo: null, graceMs: 300, startLimit: limit.startLimit });
+  await until(() => limit.started.length === 1, 'the limit to start');
+  limit.pass();
+  const result = await running;
+  assert.deepEqual(limit.started, [400]);
+  assert.equal(result.timedOut, true);
+  assert.equal(result.grown, false);
+  assert.equal(result.limitMs, 400);
 });
 
 test('a step that ignores the request to stop is killed', async (t) => {
