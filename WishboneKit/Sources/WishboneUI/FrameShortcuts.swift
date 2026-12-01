@@ -94,12 +94,11 @@ final class FrameView {
     fileprivate weak var view: UIView?
   #endif
 
-  /// Whether the window presents something over the frame: a sheet, or an alert. The search that the Add screen's
-  /// field runs is on the Add screen, and covers nothing.
+  /// Whether the window presents something over the frame: a sheet, or an alert. The Add screen's field presents
+  /// nothing, in a narrow window and in a wide one.
   var isCovered: Bool {
     #if os(iOS)
-      guard let presented = view?.window?.rootViewController?.presentedViewController else { return false }
-      return !(presented is UISearchController)
+      view?.window?.rootViewController?.presentedViewController != nil
     #else
       false
     #endif
@@ -129,7 +128,7 @@ extension View {
   /// A sheet that takes the keyboard when it shows: from a field behind it, such as the Add screen's, which keeps it
   /// under a sheet, or from nothing. So every key starts in the sheet, and Escape reaches its Cancel or Done. The
   /// sheet's own fields take the keyboard as they are tapped. A sheet whose field takes it as the sheet opens, such as
-  /// the Add screen's, needs none.
+  /// the Add screen's, needs none. It never takes the keyboard from a view of the sheet itself, such as its field.
   func takesTheKeyboard() -> some View {
     #if os(iOS)
       background { KeyboardTaker() }
@@ -140,7 +139,11 @@ extension View {
 }
 
 #if os(iOS)
-  /// A view with no size that takes the keyboard when it comes into a window.
+  /// A view with no size that takes the keyboard when it comes into a window, only when nothing in its sheet has it.
+  ///
+  /// SwiftUI can host the sheet's views again while it shows, as when the size class or the sheet's height changes,
+  /// and the view then comes into the window again. A field of the sheet may have the keyboard then, mid-word, and
+  /// keeps it.
   private struct KeyboardTaker: UIViewRepresentable {
     func makeUIView(context: Context) -> TakerView {
       TakerView()
@@ -156,8 +159,31 @@ extension View {
         guard window != nil else { return }
         isUserInteractionEnabled = false
         isAccessibilityElement = false
-        // After the sheet's own views are in the window, so the keys find its commands.
-        Task { @MainActor [weak self] in _ = self?.becomeFirstResponder() }
+        // After the sheet's own views are in the window, so the keys find its commands, and a field that takes the
+        // keyboard as the sheet opens has it.
+        Task { @MainActor [weak self] in
+          guard let self, self.window != nil, !self.sheetHasTheKeyboard else { return }
+          _ = self.becomeFirstResponder()
+        }
+      }
+
+      /// Whether a view in the sheet, such as one of its fields, has the keyboard.
+      var sheetHasTheKeyboard: Bool {
+        guard let sheet else { return false }
+        return Self.hasFirstResponder(in: sheet)
+      }
+
+      /// The sheet's view: the view of the outermost view controller that holds this view.
+      private var sheet: UIView? {
+        var responder: UIResponder? = next
+        while let next = responder, !(next is UIViewController) { responder = next.next }
+        var controller = responder as? UIViewController
+        while let parent = controller?.parent { controller = parent }
+        return controller?.view
+      }
+
+      private static func hasFirstResponder(in view: UIView) -> Bool {
+        view.isFirstResponder || view.subviews.contains(where: hasFirstResponder(in:))
       }
     }
   }

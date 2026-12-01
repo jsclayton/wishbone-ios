@@ -57,9 +57,9 @@ struct TabFrameTests {
 
     // The plus is the tab that the system sets apart, in the search role. Its screen has the system search
     // field, and the field is ready: it is the first responder.
-    await until { window.tabs?.selectedTab is UISearchTab && window.focusedSearchField != nil }
+    await until { window.tabs?.selectedTab is UISearchTab && window.ownSearchField != nil }
     #expect(window.tabs?.selectedTab?.title == "Add")
-    #expect(window.focusedSearchField?.placeholder == "Paste a link or type what you want")
+    #expect(window.ownSearchField?.placeholder == "Paste a link or type what you want")
     #expect(window.place.tab == .add)
   }
 
@@ -166,12 +166,12 @@ final class FrameWindow {
     set { owner.place = newValue }
   }
 
-  init(session: SessionModel, device: Device? = nil) throws {
+  init(session: SessionModel, device: Device? = nil, sizeClass: UIUserInterfaceSizeClass = .compact) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     window = UIWindow(windowScene: scene)
     let root = UIHostingController(rootView: Root(owner: owner, session: session, device: device, forms: forms))
     // The frame is as a narrow window has it, on any device: a tab bar at the bottom.
-    root.traitOverrides.horizontalSizeClass = .compact
+    root.traitOverrides.horizontalSizeClass = sizeClass
     window.rootViewController = root
     window.makeKeyAndVisible()
   }
@@ -235,21 +235,11 @@ final class FrameWindow {
     stack?.popViewController(animated: false)
   }
 
-  /// The system search field that has the keyboard, in any window of the scene.
-  var focusedSearchField: UISearchTextField? {
-    window.windowScene?.windows.lazy.compactMap { Self.focusedSearchField(under: $0) }.first
-  }
-
   private static func first<Controller: UIViewController>(_ type: Controller.Type, under controller: UIViewController)
     -> Controller?
   {
     if let controller = controller as? Controller { return controller }
     return controller.children.lazy.compactMap { first(type, under: $0) }.first
-  }
-
-  private static func focusedSearchField(under view: UIView) -> UISearchTextField? {
-    if let field = view as? UISearchTextField, field.isFirstResponder { return field }
-    return view.subviews.lazy.compactMap { focusedSearchField(under: $0) }.first
   }
 }
 

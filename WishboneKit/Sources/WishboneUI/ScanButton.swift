@@ -56,6 +56,8 @@
           isScanning = false
           Task { await device.signIn(scanned: link) }
         }
+        // The cover takes the keyboard, so Escape cancels it.
+        .takesTheKeyboard()
       }
     }
 
