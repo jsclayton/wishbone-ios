@@ -5,13 +5,14 @@ import WishboneSession
 /// each of the user's groups, with "through {group}" for a group that the user is in by nesting. A tap on a row
 /// pushes the user's page. For the admin, "For the admin" follows, with rows that push All users, All groups, and
 /// Deactivated. Deactivated is hidden when nobody is deactivated. The admin also gets an add menu in the toolbar, with
-/// New user, whose sheet pushes the new user's page after Save. See `docs/screens/people.md`.
+/// New user and New group, whose sheets push the new user's or the new group's page after Save. For the admin, a
+/// group's heading pushes the group's page. See `docs/screens/people.md`.
 ///
 /// Its states are the ones that every screen shares. "Nobody to see" says so, as Home does, after a sync that found
 /// nobody.
 ///
-/// A row is one element: the name with the last name, then "Deactivated" when it applies. A group's heading is
-/// plain text, and a heading for the VoiceOver rotor.
+/// A row is one element: the name with the last name, then "Deactivated" when it applies. A group's heading is a
+/// button for the admin, and plain text for anyone else. Both are headings for the VoiceOver rotor.
 ///
 /// **Provisional.** Plain default: a system list in one column of readable width. Each part is a section, and each
 /// row has the avatar, then the name with the last name.
@@ -22,6 +23,7 @@ struct PeopleScreen: View {
   @Binding var pages: [Page]
 
   @State private var isMakingUser = false
+  @State private var isMakingGroup = false
 
   /// The width of the window, for the list's column of readable width.
   @State private var width: CGFloat = 0
@@ -40,7 +42,7 @@ struct PeopleScreen: View {
             .opensInNewWindow(.user(id: user.id))
           }
         } header: {
-          PartHeading(part: part)
+          heading(of: part, opensGroups: page.opensGroups)
         }
       }
       if let forAdmin = page.forAdmin {
@@ -92,6 +94,15 @@ struct PeopleScreen: View {
                 Image(systemName: "person.badge.plus")
               }
             }
+            Button {
+              isMakingGroup = true
+            } label: {
+              Label {
+                Text("New group", bundle: #bundle)
+              } icon: {
+                Image(systemName: "person.3")
+              }
+            }
           } label: {
             Label {
               Text("Add", bundle: #bundle)
@@ -106,6 +117,27 @@ struct PeopleScreen: View {
       NewUserSheet(session: session) { id in pages.append(.user(id: id)) }
         // The sheet takes the keyboard, so Escape cancels it.
         .takesTheKeyboard()
+    }
+    .sheet(isPresented: $isMakingGroup) {
+      GroupNameSheet(session: session, purpose: .new) { id in pages.append(.group(id: id)) }
+        // The sheet takes the keyboard, so Escape cancels it.
+        .takesTheKeyboard()
+    }
+  }
+
+  /// A part's heading. For the admin, a group's heading is a button that pushes the group's page. For anyone else,
+  /// it is plain text. Both are headings for the VoiceOver rotor.
+  @ViewBuilder
+  private func heading(of part: PeoplePart, opensGroups: Bool) -> some View {
+    if opensGroups, case .group(let group, _) = part.kind {
+      Button {
+        pages.append(.group(id: group.id))
+      } label: {
+        PartHeading(part: part)
+      }
+      .buttonStyle(.plain)
+    } else {
+      PartHeading(part: part)
     }
   }
 }

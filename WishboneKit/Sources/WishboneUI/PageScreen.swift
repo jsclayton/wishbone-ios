@@ -2,7 +2,7 @@ import SwiftUI
 import WishboneSession
 
 /// A pushed page: a list's page, a user's page, an item's page, a gift's page, the People page, one of the admin's
-/// lists on it, the Occasions screen, a shared occasion's page, or another user's profile.
+/// lists on it, a group's page, the Occasions screen, a shared occasion's page, or another user's profile.
 /// A page whose thing is not in the copy is the "not found" page, also when the thing goes away while the page shows.
 struct PageScreen: View {
   let page: Page
@@ -45,6 +45,12 @@ struct PageScreen: View {
       }
     case .people: PeopleScreen(session: session, pages: $pages)
     case .forAdmin(let page): ForAdminScreen(page: page, session: session)
+    case .group(let id):
+      if let group = session.groupPage(id: id) {
+        GroupPageScreen(page: group, session: session, pages: $pages)
+      } else {
+        NotFoundPage()
+      }
     case .occasions: OccasionsScreen(session: session)
     case .sharedOccasion(let id):
       if session.sharedOccasionPage(id: id) != nil {

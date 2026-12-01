@@ -76,7 +76,7 @@ struct NewWindowTests {
   func onlyWhereAllowed() {
     let pages: [Page] = [
       .list(id: "3"), .user(id: "8"), .item(id: "41"), .gift(id: "5"), .people, .allUsers, .allGroups,
-      .deactivatedUsers, .occasions, .sharedOccasion(id: "6"),
+      .deactivatedUsers, .group(id: "4"), .occasions, .sharedOccasion(id: "6"),
     ]
 
     // Where several windows are allowed: a list's page and a user's page.

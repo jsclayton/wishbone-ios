@@ -236,7 +236,8 @@ public enum Breadcrumb: Sendable, Equatable {
   /// every route that the client calls to this list.
   public static let pathTemplates: Set<String> = [
     "/health", "/login-links/redeem", "/versions", "/users/me", "/users", "/users/{id}", "/groups", "/groups/{id}",
-    "/groups/{id}/users", "/groups/{id}/groups", "/occasions", "/occasions/{id}", "/occasions/{id}/groups", "/lists",
+    "/groups/{id}/users", "/groups/{id}/users/{user_id}", "/groups/{id}/groups", "/groups/{id}/groups/{group_id}",
+    "/occasions", "/occasions/{id}", "/occasions/{id}/groups", "/lists",
     "/lists/{id}", "/lists/{id}/recipients", "/lists/{id}/recipients/{user_id}", "/lists/{id}/items",
     "/lists/{id}/invitations", "/items/{id}",
     "/items/{id}/gifts", "/invitations", "/invitations/{id}", "/invitations/{id}/accept",

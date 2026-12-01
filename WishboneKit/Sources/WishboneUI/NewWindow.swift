@@ -68,7 +68,9 @@ extension Page {
   public var opensInNewWindow: Bool {
     switch self {
     case .list, .user: true
-    case .item, .gift, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion, .profile:
+    // A group's page has no Open in New Window.
+    case .item, .gift, .people, .allUsers, .allGroups, .deactivatedUsers, .group, .occasions, .sharedOccasion,
+      .profile:
       false
     }
   }

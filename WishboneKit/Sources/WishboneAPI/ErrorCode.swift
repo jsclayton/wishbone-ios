@@ -20,6 +20,7 @@ public enum ErrorCode: Sendable, Hashable {
   case birthdayRequired
   case adminHasNoParents
   case parentLoop
+  case groupLoop
   case requestTooLarge
   case imageTooLarge
   case imageInvalid
@@ -65,6 +66,7 @@ public enum ErrorCode: Sendable, Hashable {
     "birthday_required": .birthdayRequired,
     "admin_has_no_parents": .adminHasNoParents,
     "parent_loop": .parentLoop,
+    "group_loop": .groupLoop,
     "request_too_large": .requestTooLarge,
     "image_too_large": .imageTooLarge,
     "image_invalid": .imageInvalid,

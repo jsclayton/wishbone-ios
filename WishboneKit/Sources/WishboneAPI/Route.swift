@@ -17,6 +17,12 @@ public enum Route: String, Sendable, CaseIterable {
   case groupUsers
   case addGroupUser
   case groupGroups
+  case createGroup
+  case updateGroup
+  case deleteGroup
+  case removeGroupUser
+  case addGroupGroup
+  case removeGroupGroup
   case occasions
   case occasion
   case occasionGroups
@@ -64,11 +70,11 @@ public enum Route: String, Sendable, CaseIterable {
       "GET"
     case .redeemLoginLink, .confirmProfile, .uploadImage, .blockStore, .claim, .search, .createItem, .acknowledgeGift,
       .restoreGift, .acceptInvitation, .addStoreLink, .refreshPrices, .createList, .createInvitation, .createUser,
-      .addGroupUser:
+      .addGroupUser, .createGroup, .addGroupGroup:
       "POST"
-    case .updateMe, .updateUser, .updateGift, .updateList, .updateItem, .updateStoreLink: "PATCH"
+    case .updateMe, .updateUser, .updateGift, .updateList, .updateItem, .updateStoreLink, .updateGroup: "PATCH"
     case .revokeCurrentSession, .unblockStore, .leaveList, .unclaimGift, .deleteList, .declineInvitation, .deleteItem,
-      .deleteStoreLink:
+      .deleteStoreLink, .deleteGroup, .removeGroupUser, .removeGroupGroup:
       "DELETE"
     }
   }
@@ -87,10 +93,12 @@ public enum Route: String, Sendable, CaseIterable {
     case .me, .updateMe: "/users/me"
     case .users, .createUser: "/users"
     case .user, .updateUser: "/users/{id}"
-    case .groups: "/groups"
-    case .group: "/groups/{id}"
+    case .groups, .createGroup: "/groups"
+    case .group, .updateGroup, .deleteGroup: "/groups/{id}"
     case .groupUsers, .addGroupUser: "/groups/{id}/users"
-    case .groupGroups: "/groups/{id}/groups"
+    case .removeGroupUser: "/groups/{id}/users/{user_id}"
+    case .groupGroups, .addGroupGroup: "/groups/{id}/groups"
+    case .removeGroupGroup: "/groups/{id}/groups/{group_id}"
     case .occasions: "/occasions"
     case .occasion: "/occasions/{id}"
     case .occasionGroups: "/occasions/{id}/groups"
@@ -133,7 +141,8 @@ public enum Route: String, Sendable, CaseIterable {
       .leaveList, .revokeCurrentSession, .confirmProfile,
       .uploadImage, .me, .search, .createItem, .updateList, .deleteList, .acceptInvitation, .declineInvitation,
       .updateItem, .deleteItem, .addStoreLink, .updateStoreLink, .deleteStoreLink, .refreshPrices, .createList,
-      .createInvitation, .createUser, .addGroupUser:
+      .createInvitation, .createUser, .addGroupUser, .createGroup, .updateGroup, .deleteGroup, .removeGroupUser,
+      .addGroupGroup, .removeGroupGroup:
       false
     }
   }
@@ -158,7 +167,7 @@ public enum Route: String, Sendable, CaseIterable {
       .confirmProfile, .uploadImage, .me,
       .search, .createItem, .updateList, .deleteList, .acceptInvitation, .declineInvitation, .updateItem, .deleteItem,
       .addStoreLink, .updateStoreLink, .deleteStoreLink, .refreshPrices, .createList, .createInvitation, .createUser,
-      .addGroupUser:
+      .addGroupUser, .createGroup, .updateGroup, .deleteGroup, .removeGroupUser, .addGroupGroup, .removeGroupGroup:
       []
     }
   }
@@ -194,6 +203,11 @@ public enum Route: String, Sendable, CaseIterable {
     // New user waits for the server. Its key is the form's own, so a second Save after a lost answer makes one user.
     // Each add to a group that follows it has a key of its own, for the client's one resend.
     case .createUser, .addGroupUser: ["Idempotency-Key"]
+    // The admin's other writes to groups wait for the server too. New group keeps its key across taps, while the
+    // name stays the same, so a second Save after a lost answer makes one group. An add of a group inside another
+    // has a key of its own, for the client's one resend. A rename and the deletes are safe to send again as they
+    // are, so they send none.
+    case .createGroup, .addGroupGroup: ["Idempotency-Key"]
     // An unsent change keeps its key, so a resend after a lost connection, or in a later sync, is the same write.
     // A create of a list is an unsent change too: its key makes a resend after a lost answer make one list. So is an
     // invitation: a resend makes one invitation, and a withdraw is a decline's route.
@@ -203,7 +217,9 @@ public enum Route: String, Sendable, CaseIterable {
       ["Idempotency-Key"]
     case .health, .redeemLoginLink, .users, .user, .groups, .group, .groupUsers, .groupGroups, .occasions, .occasion,
       .occasionGroups, .lists, .list, .listRecipients, .listItems, .item, .invitations, .invitation, .gifts, .gift,
-      .blockedStores, .unblockStore, .leaveList, .revokeCurrentSession, .confirmProfile, .me:
+      .blockedStores, .unblockStore, .leaveList, .revokeCurrentSession, .confirmProfile, .me, .updateGroup,
+      .deleteGroup,
+      .removeGroupUser, .removeGroupGroup:
       []
     }
   }
@@ -216,6 +232,8 @@ public enum Route: String, Sendable, CaseIterable {
     case .blockStore: fields(of: BlockStoreBody.CodingKeys.self)
     case .createUser: fields(of: NewUser.CodingKeys.self, nested: ["birthday": PartialDate.fields])
     case .addGroupUser: fields(of: AddGroupUserBody.CodingKeys.self)
+    case .createGroup, .updateGroup: fields(of: GroupName.CodingKeys.self)
+    case .addGroupGroup: fields(of: AddGroupGroupBody.CodingKeys.self)
     case .claim: fields(of: ClaimBody.CodingKeys.self)
     case .updateGift: fields(of: GiftChanges.CodingKeys.self)
     case .updateList: fields(of: ListChanges.CodingKeys.self)
@@ -234,7 +252,8 @@ public enum Route: String, Sendable, CaseIterable {
     case .health, .versions, .users, .user, .groups, .group, .groupUsers, .groupGroups, .occasions, .occasion,
       .occasionGroups, .lists, .list, .listRecipients, .listItems, .item, .invitations, .invitation, .gifts, .gift,
       .blockedStores, .unblockStore, .leaveList, .revokeCurrentSession, .confirmProfile, .me, .unclaimGift,
-      .restoreGift, .deleteList, .acceptInvitation, .declineInvitation, .deleteItem, .deleteStoreLink, .refreshPrices:
+      .restoreGift, .deleteList, .acceptInvitation, .declineInvitation, .deleteItem, .deleteStoreLink, .refreshPrices,
+      .deleteGroup, .removeGroupUser, .removeGroupGroup:
       []
     }
   }
@@ -250,7 +269,8 @@ public enum Route: String, Sendable, CaseIterable {
     case .uploadImage: ImageSummary.fields
     case .users: Page<VersionedRow<User>>.fields
     case .groups: Page<VersionedRow<Group>>.fields
-    case .group: Group.fields
+    // Adding a group inside another answers with the inner group.
+    case .group, .createGroup, .updateGroup, .addGroupGroup: Group.fields
     case .occasions: Page<VersionedRow<Occasion>>.fields
     case .occasion: Occasion.fields
     // A membership is read for its IDs only.
@@ -269,7 +289,7 @@ public enum Route: String, Sendable, CaseIterable {
     case .blockedStores: Page<VersionedRow<BlockedStore>>.fields
     case .blockStore: BlockedStore.fields
     case .revokeCurrentSession, .unblockStore, .leaveList, .unclaimGift, .restoreGift, .deleteList,
-      .declineInvitation, .deleteItem, .deleteStoreLink:
+      .declineInvitation, .deleteItem, .deleteStoreLink, .deleteGroup, .removeGroupUser, .removeGroupGroup:
       NoContent.fields
     }
   }
@@ -543,6 +563,42 @@ extension Endpoint where Response == Group {
   static func group(_ id: String) -> Endpoint {
     Endpoint(route: .group, parameters: ["id": id])
   }
+
+  /// Makes a group, with the form's own key, so that a second Save after a lost answer makes one group.
+  static func createGroup(named name: String, key: String) -> Endpoint {
+    Endpoint(route: .createGroup, body: GroupName(name: name), idempotencyKey: key)
+  }
+
+  /// Renames the group: a merge patch of its name. It sends no `If-Match` (see "No If-Match" in `docs/spec.md`).
+  static func renameGroup(_ id: String, to name: String) -> Endpoint {
+    Endpoint(route: .updateGroup, parameters: ["id": id], body: GroupName(name: name))
+  }
+
+  /// Puts the inner group directly inside the outer one, with a key of its own, for the client's one resend after
+  /// a lost connection. The answer is the inner group.
+  static func addGroupGroup(_ innerID: String, toGroup outerID: String) -> Endpoint {
+    Endpoint(
+      route: .addGroupGroup, parameters: ["id": outerID], body: AddGroupGroupBody(groupID: innerID),
+      idempotencyKey: UUID().uuidString)
+  }
+}
+
+/// The body of `POST /groups`, and of `PATCH /groups/{id}`: the group's name, 1 to 100 characters.
+struct GroupName: Encodable, Sendable, Equatable {
+  let name: String
+
+  enum CodingKeys: String, CodingKey, CaseIterable {
+    case name
+  }
+}
+
+/// The body of `POST /groups/{id}/groups`: the group to put directly inside the outer one.
+struct AddGroupGroupBody: Encodable, Sendable {
+  let groupID: String
+
+  enum CodingKeys: String, CodingKey, CaseIterable {
+    case groupID = "group_id"
+  }
 }
 
 extension Endpoint where Response == Occasion {
@@ -814,6 +870,21 @@ extension Endpoint where Response == Gift {
 }
 
 extension Endpoint where Response == NoContent {
+  /// Deletes the group. The users in it, and the groups inside it, stay. It sends no `If-Match`.
+  static func deleteGroup(_ id: String) -> Endpoint {
+    Endpoint(route: .deleteGroup, parameters: ["id": id])
+  }
+
+  /// Takes the user out of the group that they are directly in.
+  static func removeGroupUser(_ userID: String, fromGroup groupID: String) -> Endpoint {
+    Endpoint(route: .removeGroupUser, parameters: ["id": groupID, "user_id": userID])
+  }
+
+  /// Takes the inner group out of the outer one, which it is directly inside.
+  static func removeGroupGroup(_ innerID: String, fromGroup outerID: String) -> Endpoint {
+    Endpoint(route: .removeGroupGroup, parameters: ["id": outerID, "group_id": innerID])
+  }
+
   /// Signs out: the server revokes the session that the token is of.
   static var revokeCurrentSession: Endpoint {
     Endpoint(route: .revokeCurrentSession)

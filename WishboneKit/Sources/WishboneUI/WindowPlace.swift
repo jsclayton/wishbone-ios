@@ -43,6 +43,9 @@ public enum Page: Codable, Hashable, Sendable {
   /// For the admin, on the People page: the deactivated users.
   case deactivatedUsers
 
+  /// A group's page, for the admin only, pushed from All groups and from a group's heading on People.
+  case group(id: String)
+
   /// The Occasions screen, pushed from the "Coming up" heading on Home.
   case occasions
 
@@ -59,7 +62,9 @@ public enum Page: Codable, Hashable, Sendable {
     switch self {
     case .list: .lists
     case .gift: .gifts
-    case .user, .item, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion, .profile: .home
+    case .user, .item, .people, .allUsers, .allGroups, .deactivatedUsers, .group, .occasions, .sharedOccasion,
+      .profile:
+      .home
     }
   }
 }
@@ -195,6 +200,10 @@ extension Page {
     /// see `SessionModel.peoplePage`.
     case forAdmin(Page)
 
+    /// A group's page, for the admin. The page reads what it shows from the session model: see
+    /// `SessionModel.groupPage(id:)`.
+    case group(id: String)
+
     /// The Occasions screen. It reads what it shows from the session model: see `SessionModel.everyOccasion(today:)`.
     case occasions
 
@@ -225,6 +234,8 @@ extension Page {
     case .people: .people
     // Only the admin has For the admin. A window restored for anyone else doesn't get the page.
     case .allUsers, .allGroups, .deactivatedUsers: session.peoplePage.forAdmin == nil ? .notFound : .forAdmin(self)
+    // Only the admin has a group's page. A deleted group leaves the copy, so its page is the "not found" page.
+    case .group(let id): session.groupPage(id: id) == nil ? .notFound : .group(id: id)
     case .occasions: .occasions
     // A deleted shared occasion leaves the copy, so its page is the "not found" page.
     case .sharedOccasion(let id): session.sharedOccasionPage(id: id) == nil ? .notFound : .sharedOccasion(id: id)
@@ -256,7 +267,9 @@ extension Page {
     switch self {
     case .item(let id): .item(id: standIns[id] ?? id)
     case .list(let id): .list(id: standIns[id] ?? id)
-    case .user, .gift, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion, .profile: self
+    case .user, .gift, .people, .allUsers, .allGroups, .deactivatedUsers, .group, .occasions, .sharedOccasion,
+      .profile:
+      self
     }
   }
 
@@ -269,7 +282,7 @@ extension Page {
     // A gift's page is a part of the Gifts tab, as diagnostics name it. A breadcrumb never says which gift.
     case .gift: .gifts
     // The admin's lists are a part of the People page. Diagnostics name no more than that.
-    case .people, .allUsers, .allGroups, .deactivatedUsers: .people
+    case .people, .allUsers, .allGroups, .deactivatedUsers, .group: .people
     // The Occasions screen and a shared occasion's page are reached only from Home. Diagnostics name no more than
     // that.
     case .occasions, .sharedOccasion: .home

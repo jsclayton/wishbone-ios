@@ -24,7 +24,8 @@ The admin sees who is in a group, and changes it. Groups decide who sees whom, s
 ### Add users, and Add group
 
 - **Add users** is a picker of the active users who are not directly in the group, by name. It takes several at once.
-- **Add group** is a picker of the other groups.
+- **Add group** is a picker of the other groups, but not the ones directly inside already. A tap on a group adds it.
+- Each sheet waits for the server, and stays open with the words of a write that didn't work.
 
 ## States
 
@@ -63,6 +64,8 @@ Decided in the spec, marked as drafts there: "Everyone in these groups is in {gr
 | Rename, title | "Rename group" |
 | Add users, nobody left | "Every active user is already in {group}." |
 | Add group, none left | "There are no other groups." |
+| The toolbar's menu | "More" |
+| Add users, the button that adds the users picked | "Add" |
 
 ## Accessibility
 

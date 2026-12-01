@@ -103,9 +103,15 @@ public struct PeoplePage: Equatable, Sendable {
   /// it. See "Scope" under "The admin" in `docs/spec.md`.
   public let forAdmin: ForAdmin?
 
-  /// Whether the toolbar has the add menu, with New user: for the admin only. See Content in
+  /// Whether the toolbar has the add menu, with New user and New group: for the admin only. See Content in
   /// `docs/screens/people.md`.
   public var hasAddMenu: Bool {
+    forAdmin != nil
+  }
+
+  /// Whether a group's heading, and a row in All groups, push the group's page: for the admin only. For anyone else,
+  /// a group's heading is not a link. See "Groups" in `docs/spec.md`.
+  public var opensGroups: Bool {
     forAdmin != nil
   }
 
