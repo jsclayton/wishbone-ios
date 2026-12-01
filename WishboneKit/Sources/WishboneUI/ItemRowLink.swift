@@ -126,7 +126,10 @@ struct ItemRowLink: View {
   private func claim() async {
     guard !isClaiming else { return }
     isClaiming = true
-    // The list's menu offers no I'll get this while the claim waits, as the row's own actions don't.
+    // The list's menu offers no I'll get this while the claim waits, as the row's own actions don't. The requests are
+    // read once, before the claim waits: a row that left the screen meanwhile reads none, and the item would stay in
+    // `claiming`, with no I'll get this in the menu.
+    let requests = self.requests
     requests?.claimStarted(on: item.id)
     defer { requests?.claimEnded(on: item.id) }
     said = nil

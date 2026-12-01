@@ -22,7 +22,7 @@ import WishboneUI
 struct WindowClosingTests {
   @Test("A window with a changed add form asks. A window with an unchanged form, or with none, closes at once")
   func addFormAsks() async throws {
-    let (instance, session) = try await signedIn()
+    let (instance, session) = try await Self.signedIn()
     defer { withExtendedLifetime(instance) {} }
     let window = try FrameWindow(session: session)
     defer { window.close() }
@@ -64,7 +64,7 @@ struct WindowClosingTests {
 
   @Test("Edit item and New list each make their window ask")
   func editFormsAsk() async throws {
-    let (instance, session) = try await signedIn()
+    let (instance, session) = try await Self.signedIn()
     defer { withExtendedLifetime(instance) {} }
     // The instance is away, so the list and the item that the test makes wait in the journal, and show at once.
     instance.isAway = true
@@ -108,7 +108,7 @@ struct WindowClosingTests {
 
   @Test("After Discard, the typed text is gone, and is not restored")
   func discardedIsNotRestored() async throws {
-    let (instance, session) = try await signedIn()
+    let (instance, session) = try await Self.signedIn()
     defer { withExtendedLifetime(instance) {} }
     var window: FrameWindow? = try FrameWindow(session: session)
     try await #require(window).searchOnAddScreen("Socks")
@@ -139,7 +139,7 @@ struct WindowClosingTests {
   }
 
   /// A device signed in to a stand-in instance that holds the user, after its first sync.
-  private func signedIn() async throws -> (StandInInstance, SessionModel) {
+  static func signedIn() async throws -> (StandInInstance, SessionModel) {
     let instance = try await StandInInstance.start()
     instance.user = Self.user
     let device = try signedInDevice(on: instance)

@@ -46,17 +46,17 @@ struct KeyboardShortcutsTests {
 
     // Command-N: the Add screen, with its field ready.
     try keys.press("n")
-    await until { window.tabs?.selectedTab is UISearchTab && window.focusedSearchField != nil }
+    await until { window.tabs?.selectedTab is UISearchTab && window.ownSearchField != nil }
     #expect(window.place.tab == .add)
 
     // The field keeps its text when the window leaves the Add screen. Command-N readies it again, with the text.
-    let field = try #require(window.focusedSearchField)
+    let field = try #require(window.ownSearchField)
     field.insertText("Socks")
     try keys.press("2")
-    await until { window.tabs?.selectedTab?.title == "Lists" && window.focusedSearchField == nil }
+    await until { window.tabs?.selectedTab?.title == "Lists" && window.ownSearchField == nil }
     try keys.press("n")
-    await until { window.tabs?.selectedTab is UISearchTab && window.focusedSearchField != nil }
-    #expect(window.focusedSearchField?.text == "Socks")
+    await until { window.tabs?.selectedTab is UISearchTab && window.ownSearchField != nil }
+    #expect(window.ownSearchField?.text == "Socks")
 
     // Command-comma: Settings, as a sheet. Escape closes it.
     try keys.press(",")
@@ -120,19 +120,85 @@ struct KeyboardShortcutsTests {
     await until { window.tabs?.selectedTab?.title == "Home" }
     let keys = Keys(window: window.window)
     try keys.press("n")
-    await until { window.tabs?.selectedTab is UISearchTab && window.focusedSearchField != nil }
+    await until { window.tabs?.selectedTab is UISearchTab && window.ownSearchField != nil }
 
     // A sheet over the frame, which leaves the keyboard with the Add screen's field, as one that a page opens can.
     let sheet = UIViewController()
     window.window.rootViewController?.present(sheet, animated: false)
     await until { window.presented === sheet }
-    #expect(window.focusedSearchField != nil)
+    #expect(window.ownSearchField != nil)
 
     // Each key reaches the frame from the field, and does nothing behind the sheet.
     for key in Self.frameKeys { try keys.press(key) }
     #expect(window.place.tab == .add)
     #expect(window.presented === sheet)
     sheet.dismiss(animated: false)
+    await until { window.presented == nil }
+  }
+
+  @Test("In a wide window, the shortcuts work from the Add screen's field, as in a narrow one")
+  func wideWindow() async throws {
+    let device = try emptyDevice()
+    let session = try #require(device.session)
+    let window = try FrameWindow(session: session, device: device, sizeClass: .regular)
+    defer { window.close() }
+    await until { window.tabs?.selectedTab?.title == "Home" }
+    let keys = Keys(window: window.window)
+    // Command-N: the Add screen. Where the system shows the field as a button, a tap on it gives the field the
+    // keyboard.
+    try keys.press("n")
+    await until {
+      window.tabs?.selectedTab is UISearchTab && !RootWindow.views(UISearchTextField.self, in: window.window).isEmpty
+    }
+    _ = RootWindow.views(UISearchTextField.self, in: window.window).first?.becomeFirstResponder()
+    await until { window.ownSearchField != nil }
+
+    // The field's search covers nothing: the keys reach the frame.
+    #expect(window.presented == nil)
+    try keys.press("2")
+    await until { window.tabs?.selectedTab?.title == "Lists" }
+    #expect(window.place.tab == .lists)
+  }
+
+  @Test(
+    "A sheet takes the keyboard as it opens, and never from its own field when its views come into the window again")
+  func sheetKeepsItsFieldsKeyboard() async throws {
+    let (instance, session) = try await WindowClosingTests.signedIn()
+    defer { withExtendedLifetime(instance) {} }
+    let window = try FrameWindow(session: session)
+    defer { window.close() }
+    let keys = Keys(window: window.window)
+
+    // New list, from the Lists tab's toolbar. The sheet takes the keyboard as it opens.
+    window.place.select(.lists)
+    await until { window.tabs?.selectedTab?.title == "Lists" && window.barItem("New list") != nil }
+    try window.press(#require(window.barItem("New list")))
+    await until { window.keyboardTaker?.isFirstResponder == true }
+    let taker = try #require(window.keyboardTaker)
+
+    // A name typed in the sheet's field: the field has the keyboard.
+    let field = try #require(window.textInput(holding: "", inSheet: true))
+    field.type("Holi")
+    #expect(field.isFirstResponder)
+
+    // SwiftUI hosts the sheet's views again, as when the size class changes: the field keeps the keyboard, mid-word.
+    taker.comeIntoTheWindowAgain()
+    // The taker asks for a turn when it comes into the window. A turn asked for after it runs after it.
+    await Task { @MainActor in }.value
+    #expect(field.isFirstResponder)
+    #expect(!taker.isFirstResponder)
+    field.type("days")
+    #expect(field.currentText == "Holidays")
+
+    // Escape from the field, on the form with typed changes, asks first, and the sheet stays.
+    let sheet = try #require(window.presented)
+    try keys.press(UIKeyCommand.inputEscape, modifiers: [])
+    await until { (sheet.presentedViewController as? UIAlertController)?.title == "Discard your changes?" }
+    #expect(window.presented === sheet)
+    #expect(window.forms.closingQuestion?.title == "Discard your changes?")
+
+    // A test can't tap Keep editing or Discard. The window takes the sheet and its question away, as a test can.
+    window.window.rootViewController?.dismiss(animated: false)
     await until { window.presented == nil }
   }
 
@@ -289,6 +355,24 @@ extension FrameWindow {
   var navigationTitles: [String] {
     guard let presented else { return [] }
     return RootWindow.views(UINavigationBar.self, in: presented.view).compactMap { $0.topItem?.title }
+  }
+}
+
+extension FrameWindow {
+  /// The view with no size that takes the keyboard for the window's sheet (`View.takesTheKeyboard()`).
+  var keyboardTaker: UIView? {
+    guard let presented else { return nil }
+    return RootWindow.views(UIView.self, in: presented.view).first { "\(type(of: $0))" == "TakerView" }
+  }
+}
+
+extension UIView {
+  /// Takes the view out of the window and puts it back in the same place, as SwiftUI does when it hosts the view
+  /// again.
+  func comeIntoTheWindowAgain() {
+    guard let parent = superview, let index = parent.subviews.firstIndex(of: self) else { return }
+    removeFromSuperview()
+    parent.insertSubview(self, at: index)
   }
 }
 
