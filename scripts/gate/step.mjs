@@ -4,6 +4,10 @@
 // the step and every process that came from it are stopped: first asked (SIGTERM), then killed (SIGKILL). When
 // the step ends on its own, what it left behind is stopped the same way. When the gate dies, even from SIGKILL,
 // the step's keeper stops them (see keeper.mjs).
+//
+// A step's limit can grow, once: when the step writes a line that `grow.when` takes, its limit grows by
+// `grow.byMs`, counted from the step's start. The simulator step of a shard grows when it runs its journeys again
+// for a named flake (steps.mjs).
 
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
@@ -84,15 +88,17 @@ function startTimer(ms, onLimit) {
 
 /**
  * Runs `command` until it exits, passes `limitMs`, or `signal` aborts. Then it stops every process that the step
- * left.
+ * left. With `grow`, `{ when(line), byMs }`, the first whole line of the step's output that `when` takes makes the
+ * limit `limitMs + byMs`, once: the limit's clock starts again for the time that is left.
  *
  * The step's output goes to `echo` as it comes, and to the file at `logPath` a whole line at a time. `onStart`
  * is called with the step's process ID when it starts. `startLimit` starts the limit's clock: it calls its second
  * argument when the limit passes, and returns a function that cancels it. Tests pass one that they fire by hand.
- * Resolves with `{ exit, timedOut, interrupted, ms, pid }`. `exit` is the exit code, or null when the step was
- * stopped or died from a signal.
+ * Resolves with `{ exit, timedOut, interrupted, ms, pid, limitMs, grown }`. `exit` is the exit code, or null when the
+ * step was stopped or died from a signal. `limitMs` is the limit that held at the end, and `grown` says whether it
+ * grew.
  */
-export function runStep({ command, limitMs, logPath, cwd, env, signal, echo = process.stdout, graceMs = 2000, onStart, startLimit = startTimer }) {
+export function runStep({ command, limitMs, grow, logPath, cwd, env, signal, echo = process.stdout, graceMs = 2000, onStart, startLimit = startTimer }) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const log = logPath === undefined ? null : createWriteStream(logPath);
@@ -123,10 +129,27 @@ export function runStep({ command, limitMs, logPath, cwd, env, signal, echo = pr
       }
       return stopping;
     };
-    const cancelLimit = startLimit(limitMs, () => {
+    const onLimit = () => {
       timedOut = true;
       stop();
-    });
+    };
+    let cancelLimit = startLimit(limitMs, onLimit);
+    let limit = limitMs;
+    let grown = false;
+    // The lines that `grow.when` reads, one buffer for each stream, until the limit has grown.
+    const unread = new Map();
+    const read = (stream, chunk) => {
+      if (grow === undefined || grown) return;
+      const lines = `${unread.get(stream) ?? ''}${chunk.toString('utf8')}`.split('\n');
+      unread.set(stream, lines.pop());
+      if (!lines.some((line) => grow.when(line))) return;
+      grown = true;
+      unread.clear();
+      cancelLimit();
+      limit = limitMs + grow.byMs;
+      if (timedOut || settled) return;
+      cancelLimit = startLimit(Math.max(0, started + limit - Date.now()), onLimit);
+    };
     const onAbort = () => {
       interrupted = true;
       stop();
@@ -151,13 +174,14 @@ export function runStep({ command, limitMs, logPath, cwd, env, signal, echo = pr
         await new Promise((done) => log.end(done));
       }
       if (error) reject(error);
-      else resolve({ exit: timedOut || interrupted ? null : exit, timedOut, interrupted, ms: Date.now() - started, pid: child.pid });
+      else resolve({ exit: timedOut || interrupted ? null : exit, timedOut, interrupted, ms: Date.now() - started, pid: child.pid, limitMs: limit, grown });
     };
 
     for (const stream of [child.stdout, child.stderr]) {
       partial.set(stream, Buffer.alloc(0));
       stream.on('data', (chunk) => {
         echo?.write(chunk);
+        read(stream, chunk);
         if (log === null) return;
         const text = Buffer.concat([partial.get(stream), chunk]);
         const end = text.lastIndexOf(10) + 1;

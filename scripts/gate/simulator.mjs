@@ -1175,6 +1175,12 @@ export function midRunShutdownIn(reading, launchdSim = {}) {
 }
 
 /**
+ * The words of the line that `runAgainOnFlake` writes when a run of the journeys runs again. A shard's simulator step
+ * grows its limit when it reads them (`shardRunAgainMs` in steps.mjs), so they must stay in that line.
+ */
+export const runAgainWords = 'so this run of the journeys runs again, once.';
+
+/**
  * Runs `runOnce` (a run of the journeys, which resolves with `{ passed, reading, launchdSim }`), and runs it again
  * once when it failed with the launch flake's signature (`launchFlakeIn`), the hang flake's (`hangFlakeIn`), the UI
  * query's stall (`queryStallFlakeIn`, with `spindumpOf`, which must read the first run's bundle before `keep()`
@@ -1208,7 +1214,7 @@ export async function runAgainOnFlake(runOnce, { keep, say = console.log, spindu
   else if (hangs !== null) why = `${hangs.join(', ')}: a simctl ui call hung until the change had no time left (the named flake "${hangFlake.name}")`;
   else if (queries !== null) why = `${queries.map((query) => `${query.name}: XCTest's UI query timed out, and ${query.what}`).join('; ')} (the named flake "${queryStallFlake.name}")`;
   else why = `${shutdown.tests.join(', ')}: the test runner ended by SIGTERM, and the simulator shut down during the run: ${shutdown.what} (the named flake "${midRunShutdownFlake.name}")`;
-  say(`  ${why}, so this run of the journeys runs again, once. The first run is in ${kept.join(' and ')}.`);
+  say(`  ${why}, ${runAgainWords} The first run is in ${kept.join(' and ')}.`);
   if (shutdown !== null) await startAgain();
   return (await runOnce()).passed;
 }

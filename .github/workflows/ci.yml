@@ -155,8 +155,8 @@ jobs:
   # own jobs. It waits only for macOS jobs of other runs, such as a PR's Lint.
   #
   # Each job's timeout-minutes is above the sum of the limits of its part's
-  # steps (scripts/gate/steps.mjs), with room for the job's own steps before the
-  # gate, so that a hung step is stopped by the gate, which says which step it
+  # steps (scripts/gate/steps.mjs), with a limit that can grow at its largest,
+  # with room for the job's own steps before the gate, so that a hung step is stopped by the gate, which says which step it
   # was. A gate test holds it.
   gate-build:
     name: "Gate: build"
@@ -253,10 +253,12 @@ jobs:
       MISE_ENABLE_TOOLS: node,just
     if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
-    # The gate's steps of journeys-1 add up to 70 minutes, and the job's own
-    # steps with a limit to 7 (the runtimes' deletion 5, the force unmounts' read
-    # 2). The 10 on top are for the setup and the steps with no limit.
-    timeout-minutes: 87
+    # The gate's steps of journeys-1 add up to 110 minutes when its simulator
+    # step's limit of 70 grows by 40 for a run of the journeys again
+    # (shardRunAgainMs in scripts/gate/steps.mjs), and the job's own steps with
+    # a limit to 7 (the runtimes' deletion 5, the force unmounts' read 2). The
+    # 10 on top are for the setup and the steps with no limit.
+    timeout-minutes: 127
     strategy:
       # Every shard runs to its end, so one run shows each shard's result, and
       # "Re-run failed jobs" runs only the shard that failed.
