@@ -2,11 +2,13 @@ import Foundation
 
 /// A section of Settings. See "Content" in `docs/screens/settings.md`.
 ///
-/// The cases are in the order that Settings shows them. A section joins with the screen of its first row: Your
-/// profile is not built yet, and takes its place in this order when it comes.
+/// The cases are in the order that Settings shows them. A section joins with the screen of its first row.
 public enum SettingsSection: Hashable, Sendable, CaseIterable {
   /// The user's name, the instance address, and Sign out.
   case signedIn
+
+  /// Your profile, which pushes the profile screen for the user.
+  case yourProfile
 
   /// The section that holds Sign-in and devices. Its footer is the help line on Require Face ID. Until the rows of
   /// Sign-in and devices come, it holds only the help line.

@@ -87,6 +87,13 @@ public struct APIClient: Sendable {
     try await versioned(.updateMe(changes))
   }
 
+  /// `PATCH /users/{id}`: a merge patch of a user's profile, with no `If-Match`: the user's own, or, for a parent or
+  /// the admin, another user's. `key` is the unsent change's own `Idempotency-Key`. Gives back the user, with the
+  /// version that the answer carried. A deactivated user is a 403 `user_deactivated`.
+  public func updateUser(_ id: String, _ changes: UserChanges, key: String) async throws(APIError) -> Versioned<User> {
+    try await versioned(.updateUser(id, changes, key: key))
+  }
+
   /// `POST /users/me/confirm-profile`: the session's own user confirms their profile. Gives back the user, with the
   /// version that the answer carried. A profile that is already confirmed keeps its first time.
   public func confirmProfile() async throws(APIError) -> Versioned<User> {

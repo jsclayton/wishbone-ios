@@ -140,6 +140,46 @@ struct CopyObservationTests {
     #expect(last.unsentChangeCount == 0)
   }
 
+  @Test("A photo that a profile edit names is the user's avatar in each snapshot, before and after its upload lands")
+  func avatarInStep() async throws {
+    let robin = try await builder.person("Robin")
+    let folder = try ScratchDirectory("copy")
+    let database = try LocalDatabase.open(at: folder.url.appending(path: "database.sqlite"))
+    let observed = Observed(database, ofUser: robin.id)
+    let client = try client(for: robin)
+    let pull = Pull(client: client, database: database, userID: robin.id)
+    _ = try await pull.run()
+
+    // A new photo for the profile: the upload, then the edit that names it by its stand-in, as the session sends them.
+    let bytes = try PhotoAddingTests.image(width: 64, height: 48, as: .png)
+    let image = StandIn.make()
+    let edit = UserEdit(
+      userID: robin.id, userName: "Robin", isOwn: true, changes: UserChanges(avatarImageID: .some(image)))
+    try await database.record([
+      .init(.uploadImage(imageID: image), title: "Robin", file: bytes), .init(.editUser(edit), title: "Robin"),
+    ])
+    let upload = try #require(try await database.firstUnsentChange())
+    let uploaded = try await client.uploadImage(bytes, key: upload.key)
+    try await database.accept(upload, answer: .image(uploaded))
+    let next = try #require(try await database.firstUnsentChange())
+    guard case .editUser(let named) = next.action else {
+      Issue.record("The edit is not next")
+      return
+    }
+    #expect(named.changes.avatarImageID == .some(uploaded.id))
+    let answer = try await client.updateUser(robin.id, named.sent, key: next.key)
+    try await database.accept(next, answer: .user(answer))
+
+    let made = try await observed.end()
+    let avatars = made.map { $0.users.first { $0.id == robin.id }?.avatar }
+    // Before the upload lands, the stand-in. After it lands and before the edit does, the server's photo, shown from
+    // the bytes kept under the stand-in's url. Last, the server's photo at its own url.
+    #expect(avatars.contains { $0?.id == image && $0?.url == "stand-in:\(image)" })
+    #expect(avatars.contains { $0?.id == uploaded.id && $0?.url == "stand-in:\(image)" })
+    #expect(avatars.last??.id == uploaded.id && avatars.last??.url == uploaded.url)
+    #expect(made.last?.unsentChangeCount == 0)
+  }
+
   @Test("A waiting move counts on the lists in step with the items, also after a pull takes the item away")
   func moveInStep() async throws {
     let robin = try await builder.person("Robin")

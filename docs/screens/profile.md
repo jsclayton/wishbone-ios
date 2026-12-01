@@ -66,7 +66,7 @@ Decided, as the web app has them: "Your profile", "Edit {name}'s profile", "Good
 | Title | "Your profile", or "{name}'s profile" |
 | Good to know, prompt | "Sizes, favorite colors, allergies, or anything givers need" |
 | Good to know, footer | "Everyone who can see you sees this.", or "Everyone who can see {name} sees this." |
-| The year | "Year (optional)", with the footer "With a year, your family sees the age you're turning." |
+| The year | "Year (optional)", with the footer "With a year, your family sees the age you're turning.", or "With a year, your family sees the age {name} is turning." |
 | Occasions | "Occasions", "New occasion" |
 | An occasion's row | "Birthday · March 4", "Graduation · June 12", "Christmas · December 25" |
 | Occasion form, titles | "New occasion", "Edit occasion" |

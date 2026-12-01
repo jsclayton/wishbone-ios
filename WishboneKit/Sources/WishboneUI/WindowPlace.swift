@@ -49,13 +49,17 @@ public enum Page: Codable, Hashable, Sendable {
   /// A shared occasion's page.
   case sharedOccasion(id: String)
 
+  /// The profile screen of another user, pushed from Edit {name}'s profile on their page. The user's own profile is
+  /// pushed inside Settings, and is never a window's page.
+  case profile(id: String)
+
   /// The tab that owns the page, for a sidebar shortcut: one of your lists is in Lists, a gift is in Gifts, and
   /// People, a user, an item, or an occasion is on Home.
   public var owner: WindowTab {
     switch self {
     case .list: .lists
     case .gift: .gifts
-    case .user, .item, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion: .home
+    case .user, .item, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion, .profile: .home
     }
   }
 }
@@ -198,6 +202,10 @@ extension Page {
     /// `SessionModel.sharedOccasionPage(id:today:)`.
     case sharedOccasion(id: String)
 
+    /// The profile screen of a user. It reads what it shows from the session model: see
+    /// `SessionModel.profilePage(id:)`.
+    case profile(id: String)
+
     /// The "not found" page: the page's thing is not in the copy. A missing thing and a hidden thing are the
     /// same, because the copy holds neither. See `docs/screens/not-found.md`.
     case notFound
@@ -220,6 +228,8 @@ extension Page {
     case .occasions: .occasions
     // A deleted shared occasion leaves the copy, so its page is the "not found" page.
     case .sharedOccasion(let id): session.sharedOccasionPage(id: id) == nil ? .notFound : .sharedOccasion(id: id)
+    // A user whom the session's user can no longer edit, or who was deactivated, has no profile screen for them.
+    case .profile(let id): session.profilePage(id: id) == nil ? .notFound : .profile(id: id)
     }
   }
 }
@@ -246,7 +256,7 @@ extension Page {
     switch self {
     case .item(let id): .item(id: standIns[id] ?? id)
     case .list(let id): .list(id: standIns[id] ?? id)
-    case .user, .gift, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion: self
+    case .user, .gift, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion, .profile: self
     }
   }
 
@@ -263,6 +273,8 @@ extension Page {
     // The Occasions screen and a shared occasion's page are reached only from Home. Diagnostics name no more than
     // that.
     case .occasions, .sharedOccasion: .home
+    // A profile is a part of a user's page, as diagnostics name it. A breadcrumb never says whose.
+    case .profile: .userPage
     }
   }
 }

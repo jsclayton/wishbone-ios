@@ -21,7 +21,7 @@ struct SupportWishboneTests {
     await until { source.isFollowed }
     #expect(support.storefront == nil)
     #expect(support.shownPage == nil)
-    #expect(SettingsSection.shown(isAdmin: false, hasParents: false, support: support.shownPage).count == 5)
+    #expect(SettingsSection.shown(isAdmin: false, hasParents: false, support: support.shownPage).count == 6)
 
     // The United States: the row, between Share diagnostics and About.
     source.change(to: "USA")
@@ -29,10 +29,13 @@ struct SupportWishboneTests {
     #expect(support.shownPage == Self.page)
     #expect(
       SettingsSection.shown(isAdmin: false, hasParents: false, support: support.shownPage)
-        == [.signedIn, .signInAndDevices, .reminders, .shareDiagnostics, .supportWishbone, .about])
+        == [.signedIn, .yourProfile, .signInAndDevices, .reminders, .shareDiagnostics, .supportWishbone, .about])
     #expect(
       SettingsSection.shown(isAdmin: true, hasParents: false, support: support.shownPage)
-        == [.signedIn, .signInAndDevices, .reminders, .shareDiagnostics, .forTheAdmin, .supportWishbone, .about])
+        == [
+          .signedIn, .yourProfile, .signInAndDevices, .reminders, .shareDiagnostics, .forTheAdmin, .supportWishbone,
+          .about,
+        ])
 
     // Another storefront: the row goes.
     source.change(to: "CAN")

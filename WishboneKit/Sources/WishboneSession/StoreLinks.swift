@@ -284,7 +284,7 @@ extension UnsentChange.Action {
     case .reorderItem(let reorder): reorder.itemID
     case .markBought, .setFromLabel, .setNote, .lowerQuantity, .unclaim, .acknowledge, .setOccasion, .editList,
       .deleteList, .acceptInvitation, .declineInvitation, .uploadImage, .createList, .createInvitation,
-      .withdrawInvitation:
+      .withdrawInvitation, .editUser:
       nil
     }
   }

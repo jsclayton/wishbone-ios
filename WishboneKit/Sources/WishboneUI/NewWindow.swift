@@ -68,7 +68,8 @@ extension Page {
   public var opensInNewWindow: Bool {
     switch self {
     case .list, .user: true
-    case .item, .gift, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion: false
+    case .item, .gift, .people, .allUsers, .allGroups, .deactivatedUsers, .occasions, .sharedOccasion, .profile:
+      false
     }
   }
 

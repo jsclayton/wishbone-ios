@@ -11,13 +11,14 @@ struct SettingsTests {
   func sections() {
     // With no support page (another storefront, or no address), there is no Support Wishbone. See
     // `SupportWishboneTests` for the row.
-    let order: [SettingsSection] = [.signedIn, .signInAndDevices, .reminders, .shareDiagnostics, .about]
+    let order: [SettingsSection] = [.signedIn, .yourProfile, .signInAndDevices, .reminders, .shareDiagnostics, .about]
     #expect(SettingsSection.shown(isAdmin: false, hasParents: false) == order, "An everyday user")
     #expect(SettingsSection.shown(isAdmin: false, hasParents: true) == order, "A child")
     // Only the admin gets For the admin, after Share diagnostics.
     #expect(
       SettingsSection.shown(isAdmin: true, hasParents: false)
-        == [.signedIn, .signInAndDevices, .reminders, .shareDiagnostics, .forTheAdmin, .about], "The admin")
+        == [.signedIn, .yourProfile, .signInAndDevices, .reminders, .shareDiagnostics, .forTheAdmin, .about],
+      "The admin")
     // About is at the foot.
     #expect(SettingsSection.allCases.last == .about)
   }

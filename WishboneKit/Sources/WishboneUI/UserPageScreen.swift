@@ -6,7 +6,8 @@ import WishboneSession
 /// Other lists. The user's own page is this same page, with no claim state. See `docs/screens/user.md`.
 ///
 /// Claim state shows only as the server sends it, and the page never says who claimed. The Add item row, from the
-/// primary list's `can_edit`, opens the Add screen in a sheet, fixed to that list. The For {name} part comes later.
+/// primary list's `can_edit`, opens the Add screen in a sheet, fixed to that list. The For {name} part is last, when it
+/// has a row: see `ForPart`.
 ///
 /// **Provisional.** Plain default: a system list. The header is the avatar in the person's color with the name
 /// under it, each part is a section, and the items are rows with the image at the leading edge.
@@ -76,6 +77,7 @@ struct UserPageScreen: View {
           SectionHeading(Text("Other lists", bundle: #bundle))
         }
       }
+      ForPart(page: page, session: session)
     }
     // The item rows are the source of a drag of an item. The page takes no item's drop yet: see "Where an item can
     // land" in `docs/spec.md`.
@@ -102,6 +104,32 @@ struct UserPageScreen: View {
         Text("Nothing here yet. Tap Add item to start the list.", bundle: #bundle)
       } else {
         Text("\(page.user.name) hasn't added anything yet.", bundle: #bundle)
+      }
+    }
+  }
+}
+
+/// For {name}: the rows where the session's user acts for the user, each from its `can_*` field, in the spec's order.
+/// It shows only when it has a row, and never on the user's own page, whatever the `can_*` fields say: the same
+/// screens are in Settings. See "The For {name} part" and "The admin's For {name} part" in `docs/spec.md`.
+///
+/// Each row names the user in its label, so it makes sense out of context. The later rows join it in the spec's
+/// order: Sign-in and devices, What {name} received, Parents, and Deactivate or Reactivate.
+///
+/// **Provisional.** Plain default: a section of the page, with each row pushing its screen.
+private struct ForPart: View {
+  let page: UserPage
+  let session: SessionModel
+
+  var body: some View {
+    if !page.isOwn, session.canEditProfile(ofUser: page.user.id) {
+      Section {
+        NavigationLink(value: Page.profile(id: page.user.id)) {
+          Text("Edit \(page.user.name)'s profile", bundle: #bundle)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      } header: {
+        SectionHeading(Text("For \(page.user.name)", bundle: #bundle))
       }
     }
   }

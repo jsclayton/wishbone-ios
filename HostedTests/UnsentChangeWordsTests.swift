@@ -201,6 +201,34 @@ struct UnsentChangeWordsTests {
     #expect(LateRefusalWords.line(photo) == "Your photo for Kite: \(ErrorWords.notAnImage)")
   }
 
+  @Test(
+    """
+    A late refusal of an edit of a profile says "your profile" for the user's own, names another user, and gives \
+    the words for user_deactivated with that user's name
+    """
+  )
+  func lateRefusalsOfProfileEdits() {
+    let own = LateRefusal(
+      id: 1,
+      action: .editUser(UserEdit(userID: "3", userName: "Avery", isOwn: true, changes: UserChanges(name: ""))),
+      title: "Avery",
+      refusal: .init(route: .updateUser, status: 422, code: .invalidInput, detail: "The server's words"))
+    let child = UserEdit(
+      userID: "8", userName: "Emma", isOwn: false, changes: UserChanges(birthday: PartialDate(month: 7, day: 21)))
+    let deactivated = LateRefusal(
+      id: 2, action: .editUser(child), title: "Emma",
+      refusal: .init(route: .updateUser, status: 403, code: .userDeactivated, detail: "The server's words"))
+    let birthday = LateRefusal(
+      id: 3, action: .editUser(child), title: "Emma",
+      refusal: .init(route: .updateUser, status: 422, code: .birthdayRequired, detail: "The server's words"))
+    #expect(LateRefusalWords.line(own) == "Editing your profile: Some fields need another look.")
+    #expect(
+      LateRefusalWords.line(deactivated)
+        == "Editing Emma's profile: Only the admin can reactivate Emma. Until then, you can't change anything for Emma."
+    )
+    #expect(LateRefusalWords.line(birthday) == "Editing Emma's profile: A birthday is required.")
+  }
+
   @Test("A late refusal of New list names the list, and a child whom the admin deactivated meanwhile")
   func lateRefusalsOfNewList() {
     let created = CreatedList(

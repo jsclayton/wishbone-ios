@@ -19,9 +19,14 @@ public enum ErrorWords {
 
   /// The words for a refusal. Nil for a code that counts as success, which shows nothing. For a code that the app
   /// doesn't know, they are the server's `detail`.
-  public static func words(for refusal: APIError.Refusal) -> String? {
+  ///
+  /// `person` is the name of the user whom the write was for, such as a child whose profile a parent edits. With it,
+  /// `user_deactivated` has the table's words, which name that user. Without it, they are the server's `detail`.
+  public static func words(for refusal: APIError.Refusal, person: String? = nil) -> String? {
     if refusal.code.isSuccess { return nil }
     switch refusal.code {
+    case .userDeactivated:
+      return person.map(deactivated) ?? refusal.detail
     case .loginLinkInvalid:
       return linkInvalid
     // The hourly limit of reading links and photos: a search, Add link, and Refresh prices each read a store's page.
@@ -66,10 +71,10 @@ public enum ErrorWords {
       return String(localized: "You can't do this to a primary list.", bundle: #bundle)
     case .unknownFilter, .unknownSort, .cursorMismatch, .imageAttached, .resourceChanged:
       return fault
-    case .unauthorized, .apiVersionRemoved, .userDeactivated, .lastRecipient, .listHasOtherRecipients, .parentLoop,
+    case .unauthorized, .apiVersionRemoved, .lastRecipient, .listHasOtherRecipients, .parentLoop,
       .storeBlocked, .cannotEditTargetList, .idempotencyKeyInUse, .unknown:
       // The first two have screens of their own, and reach here only in an answer that those screens don't take.
-      // `user_deactivated` names a person, `last_recipient`, `list_has_other_recipients` and
+      // `last_recipient`, `list_has_other_recipients` and
       // `cannot_edit_target_list` a list, and `store_blocked` a store, so the screen that meets each gives its words
       // (see `lastRecipient(of:)`, `otherRecipients(of:)` and `cannotAddTo(_:)`). `parent_loop` shows the server's
       // `detail`, as the table says. `idempotency_key_in_use` is not in the table: an unsent change waits on it, and

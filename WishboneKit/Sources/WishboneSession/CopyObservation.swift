@@ -29,7 +29,8 @@ extension LocalDatabase {
       /// The items, the store links and the recipient rows are only those of the lists in the copy, so they read
       /// the lists too, and the store links read the items. The lists, the items, the store links, the invitations
       /// and the gifts show each unsent change over its row, so they read the journal too. The lists read the items,
-      /// because a waiting delete or move counts only where the items' overlay applies it.
+      /// because a waiting delete or move counts only where the items' overlay applies it. The users show each edit
+      /// of a profile over its row, so they read the journal, and the stand-ins of its uploads.
       var tables: Set<String> {
         switch self {
         case .lists: [ListRow.databaseTableName, ItemRow.databaseTableName, UnsentChangeRow.databaseTableName]
@@ -45,7 +46,7 @@ extension LocalDatabase {
         case .unsentChangeCount: [UnsentChangeRow.databaseTableName]
         case .lateRefusals: [LateRefusalRow.databaseTableName]
         case .blockedStores: [BlockedStoreRow.databaseTableName]
-        case .users: [UserRow.databaseTableName]
+        case .users: [UserRow.databaseTableName, UnsentChangeRow.databaseTableName, StandInRow.databaseTableName]
         case .groups: [GroupRow.databaseTableName]
         case .occasions: [OccasionRow.databaseTableName]
         case .memberships: [MembershipRow.databaseTableName]
@@ -141,7 +142,13 @@ extension LocalDatabase {
       case .lateRefusals: lateRefusals = try LocalDatabase.lateRefusals(in: database)
       case .blockedStores:
         blockedStores = try BlockedStoreRow.order(Column("store"), Column("id")).fetchAll(database)
-      case .users: users = try UserRow.order(Column("name"), Column("id")).fetchAll(database)
+      case .users:
+        // An edit of a profile shows over the pulled row, until the server accepts or refuses it. The order is the
+        // name as the copy has it, so a renamed user keeps their place until the server answers.
+        users = LocalDatabase.applying(
+          try LocalDatabase.unsentChanges(in: database),
+          to: try UserRow.order(Column("name"), Column("id")).fetchAll(database),
+          standIns: try LocalDatabase.standIns(in: database))
       case .groups: groups = try GroupRow.order(Column("name"), Column("id")).fetchAll(database)
       case .occasions:
         occasions = try OccasionRow.order(Column("nextDate").ascNullsLast, Column("name"), Column("id")).fetchAll(

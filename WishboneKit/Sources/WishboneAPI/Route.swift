@@ -8,6 +8,7 @@ public enum Route: String, Sendable, CaseIterable {
   case versions
   case me
   case updateMe
+  case updateUser
   case users
   case user
   case groups
@@ -62,7 +63,7 @@ public enum Route: String, Sendable, CaseIterable {
     case .redeemLoginLink, .confirmProfile, .uploadImage, .blockStore, .claim, .search, .createItem, .acknowledgeGift,
       .restoreGift, .acceptInvitation, .addStoreLink, .refreshPrices, .createList, .createInvitation:
       "POST"
-    case .updateMe, .updateGift, .updateList, .updateItem, .updateStoreLink: "PATCH"
+    case .updateMe, .updateUser, .updateGift, .updateList, .updateItem, .updateStoreLink: "PATCH"
     case .revokeCurrentSession, .unblockStore, .leaveList, .unclaimGift, .deleteList, .declineInvitation, .deleteItem,
       .deleteStoreLink:
       "DELETE"
@@ -82,7 +83,7 @@ public enum Route: String, Sendable, CaseIterable {
     case .versions: "/versions"
     case .me, .updateMe: "/users/me"
     case .users: "/users"
-    case .user: "/users/{id}"
+    case .user, .updateUser: "/users/{id}"
     case .groups: "/groups"
     case .group: "/groups/{id}"
     case .groupUsers: "/groups/{id}/users"
@@ -122,7 +123,8 @@ public enum Route: String, Sendable, CaseIterable {
   public var isPublic: Bool {
     switch self {
     case .health, .redeemLoginLink: true
-    case .versions, .updateMe, .users, .user, .groups, .group, .groupUsers, .groupGroups, .occasions, .occasion,
+    case .versions, .updateMe, .updateUser, .users, .user, .groups, .group, .groupUsers, .groupGroups, .occasions,
+      .occasion,
       .occasionGroups, .lists, .list, .listRecipients, .listItems, .item, .invitations, .invitation, .gifts, .gift,
       .updateGift, .unclaimGift, .acknowledgeGift, .restoreGift, .claim, .blockedStores, .blockStore, .unblockStore,
       .leaveList, .revokeCurrentSession, .confirmProfile,
@@ -146,7 +148,8 @@ public enum Route: String, Sendable, CaseIterable {
     case .groups, .groupUsers, .groupGroups, .occasions, .occasionGroups, .lists, .listRecipients, .listItems,
       .invitations, .blockedStores:
       Self.paging
-    case .health, .redeemLoginLink, .versions, .updateMe, .user, .group, .occasion, .list, .item, .invitation, .gift,
+    case .health, .redeemLoginLink, .versions, .updateMe, .updateUser, .user, .group, .occasion, .list, .item,
+      .invitation, .gift,
       .updateGift, .unclaimGift, .acknowledgeGift, .restoreGift, .claim, .blockStore, .unblockStore, .leaveList,
       .revokeCurrentSession,
       .confirmProfile, .uploadImage, .me,
@@ -187,7 +190,8 @@ public enum Route: String, Sendable, CaseIterable {
     // An unsent change keeps its key, so a resend after a lost connection, or in a later sync, is the same write.
     // A create of a list is an unsent change too: its key makes a resend after a lost answer make one list. So is an
     // invitation: a resend makes one invitation, and a withdraw is a decline's route.
-    case .updateGift, .unclaimGift, .acknowledgeGift, .updateList, .deleteList, .acceptInvitation,
+    // An edit of a profile is an unsent change too.
+    case .updateGift, .unclaimGift, .acknowledgeGift, .updateList, .deleteList, .acceptInvitation, .updateUser,
       .declineInvitation, .updateItem, .deleteItem, .updateStoreLink, .deleteStoreLink, .createList, .createInvitation:
       ["Idempotency-Key"]
     case .health, .redeemLoginLink, .users, .user, .groups, .group, .groupUsers, .groupGroups, .occasions, .occasion,
@@ -201,7 +205,7 @@ public enum Route: String, Sendable, CaseIterable {
   public var sentFields: [String] {
     switch self {
     case .redeemLoginLink: fields(of: RedeemBody.CodingKeys.self)
-    case .updateMe: fields(of: UserChanges.CodingKeys.self, nested: ["birthday": PartialDate.fields])
+    case .updateMe, .updateUser: fields(of: UserChanges.CodingKeys.self, nested: ["birthday": PartialDate.fields])
     case .blockStore: fields(of: BlockStoreBody.CodingKeys.self)
     case .claim: fields(of: ClaimBody.CodingKeys.self)
     case .updateGift: fields(of: GiftChanges.CodingKeys.self)
@@ -233,7 +237,7 @@ public enum Route: String, Sendable, CaseIterable {
     case .health: Health.fields
     case .redeemLoginLink: RedeemedLoginLink.fields
     case .versions: VersionsBody.fields
-    case .me, .updateMe, .user, .confirmProfile: User.fields
+    case .me, .updateMe, .updateUser, .user, .confirmProfile: User.fields
     case .uploadImage: ImageSummary.fields
     case .users: Page<VersionedRow<User>>.fields
     case .groups: Page<VersionedRow<Group>>.fields
@@ -318,9 +322,10 @@ extension Endpoint where Response == RedeemedLoginLink {
   }
 }
 
-/// The body of `PATCH /users/me`: a merge patch, so a field that is absent doesn't change, and `null` clears a
-/// field that can be cleared. The app sets the time zone, and at the profile gate the profile's fields.
-public struct UserChanges: Encodable, Sendable, Equatable {
+/// The body of `PATCH /users/{id}` and `PATCH /users/me`: a merge patch, so a field that is absent doesn't change,
+/// and `null` clears a field that can be cleared. The app sets the time zone, at the profile gate the profile's
+/// fields, and on the profile screen one field at a time. The journal keeps it as this same JSON.
+public struct UserChanges: Codable, Sendable, Equatable {
   /// The first name. It can't be cleared.
   public var name: String?
 
@@ -334,6 +339,9 @@ public struct UserChanges: Encodable, Sendable, Equatable {
   /// The ID of an uploaded image to use as the avatar. `.some(nil)` removes the avatar.
   public var avatarImageID: String??
 
+  /// Markdown that givers see. `.some(nil)` clears it.
+  public var goodToKnow: String??
+
   /// The IANA time zone.
   public var timezone: String?
 
@@ -342,12 +350,14 @@ public struct UserChanges: Encodable, Sendable, Equatable {
     lastName: String?? = nil,
     birthday: PartialDate? = nil,
     avatarImageID: String?? = nil,
+    goodToKnow: String?? = nil,
     timezone: String? = nil
   ) {
     self.name = name
     self.lastName = lastName
     self.birthday = birthday
     self.avatarImageID = avatarImageID
+    self.goodToKnow = goodToKnow
     self.timezone = timezone
   }
 
@@ -361,6 +371,7 @@ public struct UserChanges: Encodable, Sendable, Equatable {
     case lastName = "last_name"
     case birthday
     case avatarImageID = "avatar_image_id"
+    case goodToKnow = "good_to_know"
     case timezone
   }
 
@@ -368,6 +379,16 @@ public struct UserChanges: Encodable, Sendable, Equatable {
     case month
     case day
     case year
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    name = try container.decodeIfPresent(String.self, forKey: .name)
+    lastName = try Self.decodeClearable(forKey: .lastName, in: container)
+    birthday = try container.decodeIfPresent(PartialDate.self, forKey: .birthday)
+    avatarImageID = try Self.decodeClearable(forKey: .avatarImageID, in: container)
+    goodToKnow = try Self.decodeClearable(forKey: .goodToKnow, in: container)
+    timezone = try container.decodeIfPresent(String.self, forKey: .timezone)
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -381,7 +402,17 @@ public struct UserChanges: Encodable, Sendable, Equatable {
       try date.encode(birthday.year, forKey: .year)
     }
     if let avatarImageID { try container.encode(avatarImageID, forKey: .avatarImageID) }
+    if let goodToKnow { try container.encode(goodToKnow, forKey: .goodToKnow) }
     try container.encodeIfPresent(timezone, forKey: .timezone)
+  }
+
+  /// A field that can be cleared: absent is nil, `null` is `.some(nil)`.
+  private static func decodeClearable(
+    forKey key: CodingKeys, in container: KeyedDecodingContainer<CodingKeys>
+  ) throws -> String?? {
+    guard container.contains(key) else { return nil }
+    if try container.decodeNil(forKey: key) { return .some(nil) }
+    return .some(try container.decode(String.self, forKey: key))
   }
 }
 
@@ -403,6 +434,12 @@ extension Endpoint where Response == User {
   /// A merge patch of the session's own user.
   static func updateMe(_ changes: UserChanges) -> Endpoint {
     Endpoint(route: .updateMe, body: changes)
+  }
+
+  /// A merge patch of a user's profile, with the unsent change's own key, so that a resend of the change is the same
+  /// write. It sends no `If-Match`.
+  static func updateUser(_ id: String, _ changes: UserChanges, key: String) -> Endpoint {
+    Endpoint(route: .updateUser, parameters: ["id": id], body: changes, idempotencyKey: key)
   }
 
   /// Confirms the profile of the session's own user. Only the user can.
