@@ -11,7 +11,8 @@
 //
 // Every `xcodebuild` writes its log, and its result bundle, to the results folder. The script prints one line for
 // each run. A run of the journeys that fails with the named flake "the app's launch gets no process ID on a busy
-// machine", or with "a `simctl ui` call hangs on a CI runner", runs again, once (`runAgainOnFlake`).
+// machine", with "a `simctl ui` call hangs on a CI runner", or with "XCTest's UI query times out while the runner
+// stalls", runs again, once (`runAgainOnFlake`).
 //
 // `--shard=<name>` runs one shard of the journeys (parts.mjs), as a job of the dispatched Gate run in CI does: only
 // the shard's journeys, in both runs, and the hosted tests only when the shard has them.
@@ -29,6 +30,7 @@ import { shardNamed } from './parts.mjs';
 import { judge } from './reading.mjs';
 import { inSlot, slotDirectory } from './slot.mjs';
 import { allowedKnownIssues, allowedSkips } from './steps.mjs';
+import { readFailureSpindump, readSpindump, stallIn } from './spindump.mjs';
 import { checkAuditScreenshots, readAttachmentNames, readResultBundle } from './xcresult.mjs';
 
 /** The name of the gate's own simulator. The gate makes it when the machine has none. */
@@ -1063,23 +1065,64 @@ export function hangFlakeIn(reading) {
 }
 
 /**
- * Runs `runOnce` (a run of the journeys, which resolves with `{ passed, reading }`), and runs it again once when it
- * failed with the launch flake's signature (`launchFlakeIn`), or the hang flake's (`hangFlakeIn`). Before the
- * second run, `keep()` moves the first run's files aside, and returns where they are, for the line. Any other
- * failure, and a second run that fails in any way, with a flake too, is red. Resolves with whether the last run
- * passed.
+ * The named flake "XCTest's UI query times out while the runner stalls" in docs/development.md. XCTest's query of
+ * the app's accessibility doesn't answer in time, and XCTest fails the test with "Failed to get matching snapshots:
+ * Timed out while evaluating UI query." (or "snapshot"). The same words come when the app's main thread is at work
+ * for minutes, so the message alone isn't the flake: the spindump that XCTest attaches must show the runner's stall
+ * too (`stallIn` in spindump.mjs). `app` is the bundle ID of the app that the spindump must be of.
  */
-export async function runAgainOnFlake(runOnce, { keep, say = console.log }) {
+export const queryStallFlake = {
+  name: "XCTest's UI query times out while the runner stalls",
+  message: /(^|: )Failed to get matching snapshots?: Timed out while evaluating UI query\.$/,
+  app: 'com.codemonkeylabs.wishbone',
+};
+
+/**
+ * Whether a reading of a run of the journeys failed only with the UI query's time-out: at least one test failed,
+ * and each failure message of each failed test is the time-out. Then each failed test's spindump says whether it
+ * is the flake. `spindumpOf(name)` gives the text of the spindump that XCTest attached to the failure of the test
+ * `name`, or null when it has none.
+ *
+ * Returns `[{ name, stalled, what }]` for each failed test (see `stallIn`), or null when the failure isn't the
+ * time-out alone. The run is the flake only when each test `stalled`.
+ */
+export function queryStallFlakeIn(reading, spindumpOf) {
+  if (reading.tests === null || reading.failed.length === 0) return null;
+  const messages = (name) => reading.messages?.[name] ?? [];
+  const timedOut = (name) => messages(name).length > 0 && messages(name).every((message) => queryStallFlake.message.test(message));
+  if (!reading.failed.every(timedOut)) return null;
+  return reading.failed.map((name) => {
+    const text = spindumpOf(name);
+    return { name, ...stallIn(text === null ? null : readSpindump(text), queryStallFlake.app) };
+  });
+}
+
+/**
+ * Runs `runOnce` (a run of the journeys, which resolves with `{ passed, reading }`), and runs it again once when it
+ * failed with the launch flake's signature (`launchFlakeIn`), the hang flake's (`hangFlakeIn`), or the UI query's
+ * stall (`queryStallFlakeIn`, with `spindumpOf`, which must read the first run's bundle before `keep()` moves it).
+ * Before the second run, `keep()` moves the first run's files aside, and returns where they are, for the line. Any
+ * other failure, and a second run that fails in any way, with a flake too, is red. A UI query's time-out whose
+ * spindump doesn't show the stall is red, and its line says what the spindump showed. Resolves with whether the last
+ * run passed.
+ */
+export async function runAgainOnFlake(runOnce, { keep, say = console.log, spindumpOf = () => null }) {
   const first = await runOnce();
   if (first.passed) return true;
   const launches = launchFlakeIn(first.reading);
   const hangs = launches === null ? hangFlakeIn(first.reading) : null;
-  if (launches === null && hangs === null) return false;
+  const queries = launches === null && hangs === null ? queryStallFlakeIn(first.reading, spindumpOf) : null;
+  if (queries !== null && !queries.every((query) => query.stalled)) {
+    say(`  XCTest's UI query timed out, but not as the runner stalls (the named flake "${queryStallFlake.name}"), so this run of the journeys doesn't run again:`);
+    for (const query of queries) say(`    ${query.name}: ${query.what}.`);
+    return false;
+  }
+  if (launches === null && hangs === null && queries === null) return false;
   const kept = keep();
-  const why =
-    launches === null
-      ? `${hangs.join(', ')}: a simctl ui call hung until the change had no time left (the named flake "${hangFlake.name}")`
-      : `${launches.join(', ')}: XCTest gave up on the launch (the named flake "${launchFlake.name}")`;
+  let why;
+  if (launches !== null) why = `${launches.join(', ')}: XCTest gave up on the launch (the named flake "${launchFlake.name}")`;
+  else if (hangs !== null) why = `${hangs.join(', ')}: a simctl ui call hung until the change had no time left (the named flake "${hangFlake.name}")`;
+  else why = `${queries.map((query) => `${query.name}: XCTest's UI query timed out, and ${query.what}`).join('; ')} (the named flake "${queryStallFlake.name}")`;
   say(`  ${why}, so this run of the journeys runs again, once. The first run is in ${kept.join(' and ')}.`);
   return (await runOnce()).passed;
 }
@@ -1224,6 +1267,8 @@ export async function runSimulatorTier({ root, directory, build = true, shard, s
         // The first run's bundle and log stay, under other names, for a person to look at. The gate reads only the
         // second run's bundle, at the run's own path.
         keep: () => keepFirstTry(directory, bundle, log).map(relative),
+        // Read before `keep` moves the first run's bundle.
+        spindumpOf: (name) => readFailureSpindump(bundle, name),
         say,
       });
       if (!passed) return false;
