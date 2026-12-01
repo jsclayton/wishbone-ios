@@ -68,7 +68,7 @@ test('it deletes each runtime that the gate doesn\'t use, waits until the list n
     ['TVOS-CRYPTEX', 'TVOS-IMAGE', 'WATCHOS'],
   );
   assert.ok(calls.every(({ limitMs }) => limitMs === callLimitMs), 'each call has its limit');
-  assert.match(result.lines[0], /^✓ Deleted 3 of the 3 simulator runtimes that the gate doesn't use, in /);
+  assert.match(result.lines[0], /^✓ Deleted the simulator runtimes that the gate doesn't use, 3 of 3 by themselves, in /);
   assert.equal(result.lines.filter((line) => line.startsWith('  Deleted ')).length, 3);
 });
 
@@ -82,7 +82,7 @@ test('a runner with only iOS runtimes deletes nothing', async () => {
 test('a failed deletion, and a runtime that stays listed, are reported and not ok', async () => {
   const failed = await deleteRuntimes({ simctl: fakeSimctl([iOS, tvOSCryptex, watchOS], { failDelete: new Set(['WATCHOS']) }).simctl, ...clock() });
   assert.equal(failed.ok, false);
-  assert.match(failed.lines[0], /^✗ Deleted 1 of the 2 /);
+  assert.match(failed.lines[0], /^✗ Deleted the simulator runtimes that the gate doesn't use, 1 of 2 by themselves/);
   assert.ok(failed.lines.some((line) => line.startsWith("  Couldn't delete com.apple.CoreSimulator.SimRuntime.watchOS-27-0")));
 
   const time = clock();
@@ -90,6 +90,23 @@ test('a failed deletion, and a runtime that stays listed, are reported and not o
   assert.equal(stayed.ok, false);
   assert.ok(time.now() >= goneLimitMs && time.now() < goneLimitMs + 2 * pollMs, 'it waits up to its limit, and no longer');
   assert.ok(stayed.lines.some((line) => line.includes('still listed after 1m00s')));
+});
+
+test('a duplicate that went with its twin is no failure', async () => {
+  // The list no longer has the disk image once the cryptex is deleted, as on the xcode-27 image (run 46622243173).
+  let cryptexDeleted = false;
+  const result = await deleteRuntimes({
+    simctl: async (args) => {
+      if (args[1] === 'list') return JSON.stringify(cryptexDeleted ? listOf(iOS) : listOf(iOS, tvOSCryptex, tvOSImage));
+      if (args[2] === 'TVOS-CRYPTEX') cryptexDeleted = true;
+      else throw new Error('No runtime disk images or bundles found matching');
+      return '';
+    },
+    ...clock(),
+  });
+  assert.equal(result.ok, true);
+  assert.match(result.lines[0], /^✓ .*, 1 of 2 by themselves/);
+  assert.ok(result.lines.includes('  com.apple.CoreSimulator.SimRuntime.tvOS-27-0 24J360 (Disk Image, Unusable) was gone already, with the runtime it duplicates.'));
 });
 
 test("a list that fails isn't ok, and deletes nothing", async () => {

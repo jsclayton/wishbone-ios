@@ -7,8 +7,9 @@
 // the runner's user logs in and in its scan every 10 minutes after it. In run 46064638346, SimLaunchHost loaded a
 // library from that volume just before such an unmount, crashed, and took the gate's simulator down mid-run (the named
 // flake "the gate's simulator shuts down during the journeys", docs/development.md). The gate uses only an iOS
-// runtime (`pickDevice` in simulator.mjs), so every other runtime goes, with its mobile asset. A scan finds only the
-// runtimes that are registered, so a deleted one can't be mounted again during the run.
+// runtime (`pickDevice` in simulator.mjs), so every other runtime goes, with its mobile asset. In run 46622243173 the
+// deletion took 1m06s to 1m10s in each shard. tvOS 27.0 came back once from its asset, under a new identifier, as one
+// registration with no twin, and simdiskimaged unmounted nothing by force after the step, to the end of each job.
 //
 // `node scripts/gate/runtimes.mjs` deletes them, waits until `simctl runtime list` no longer has them, and writes
 // the time it was done to build/gate/runtimes.json. `node scripts/gate/runtimes.mjs --unmounts` prints each force
@@ -115,6 +116,13 @@ export async function deleteRuntimes({
       deleted.push(runtime);
       lines.push(`  Deleted ${runtime.name} in ${duration(now() - one)}.`);
     } catch (error) {
+      // A duplicate's twin can take it along: on the xcode-27 image, the Unusable disk image of tvOS 27.0 went with
+      // the deletion of its Ready cryptex, and its own delete then found nothing (run 46622243173).
+      const listed = await list().catch(() => null);
+      if (listed !== null && !(runtime.identifier in listed)) {
+        lines.push(`  ${runtime.name} was gone already, with the runtime it duplicates.`);
+        continue;
+      }
       ok = false;
       lines.push(`  Couldn't delete ${runtime.name}: ${error.message}`);
     }
@@ -135,7 +143,7 @@ export async function deleteRuntimes({
     ok = false;
     lines.push(`  ${left.length} deleted runtimes were still listed after ${duration(goneLimitMs)}: ${left.map(({ name }) => name).join('; ')}`);
   }
-  lines.unshift(`${ok ? '✓' : '✗'} Deleted ${deleted.length - left.length} of the ${picked.length} simulator runtimes that the gate doesn't use, in ${duration(now() - start)}`);
+  lines.unshift(`${ok ? '✓' : '✗'} Deleted the simulator runtimes that the gate doesn't use, ${deleted.length - left.length} of ${picked.length} by themselves, in ${duration(now() - start)}`);
   return { ok, lines, deleted, left };
 }
 

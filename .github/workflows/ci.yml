@@ -297,8 +297,9 @@ jobs:
       # login and in its scan every 10 minutes. In run 46064638346 that crashed
       # SimLaunchHost and shut the gate's simulator down mid-run (the named
       # flake "the gate's simulator shuts down during the journeys",
-      # docs/development.md). A deleted runtime isn't registered, so no scan
-      # mounts it again. A failed deletion is a warning: the gate runs as before.
+      # docs/development.md). With the duplicates gone, a scan has none to
+      # unmount (run 46622243173: none after the step, about 1m10s a shard).
+      # A failed deletion is a warning: the gate runs as before.
       - name: Delete the simulator runtimes that the gate doesn't use
         timeout-minutes: 5
         run: node scripts/gate/runtimes.mjs
