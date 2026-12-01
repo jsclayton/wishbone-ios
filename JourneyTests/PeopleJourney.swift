@@ -56,6 +56,15 @@ nonisolated final class PeopleJourney: JourneyTestCase {
     app.buttons[Audit.words("People")].firstMatch.tap()
     XCTAssertTrue(
       app.navigationBars[Audit.words("People")].waitForExistence(timeout: 10), "The People page didn't show.")
+    // Home has a button with Ash's name too, so Ash's button alone shows as soon as the tap lands, and the People
+    // page's bar shows at the push's start. The push has ended only when Home's People heading has left the screen.
+    // Without this wait, on 2026-11-28, in a local gate run with the CPU at 0% idle, the double-length run's audit
+    // of the People page called Ash's name clipped, while the frame that the journey read after the audit was the
+    // whole name on one line. A name comes from the instance, so it is never doubled. The run again, at 69% idle,
+    // passed. The still screen before the audit wasn't enough on a starved Mac: two screenshots in a row can be
+    // the same while the push stalls.
+    XCTAssertTrue(
+      app.buttons[Audit.words("People")].waitForNonExistence(timeout: 30), "Home stayed on the screen after the push.")
     XCTAssertTrue(app.buttons[ash.name].waitForExistence(timeout: 10), "The People page has no Ash.")
     try await Audit.run(on: app, showing: "the People page", in: self)
 
