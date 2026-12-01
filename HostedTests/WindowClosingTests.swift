@@ -15,8 +15,9 @@ import WishboneUI
 /// simulator is an iPhone, whose one window doesn't close.
 ///
 /// Edit list opens from a toolbar menu, whose items SwiftUI gives only when the system shows the menu, which a test
-/// can't do. A fitness scan (`TypedChangesTests`) holds it, and every later form, to the one way that a form says it
-/// has typed changes.
+/// can't do. A journey (`EditListJourney`) opens it from the menu, and holds that a typed Edit list keeps its sheet
+/// from a swipe down: the same mark makes its window ask. A fitness scan (`TypedChangesTests`) holds it, and every
+/// later form, to the one way that a form says it has typed changes.
 @Suite("Closing a window", .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct WindowClosingTests {
@@ -43,7 +44,9 @@ struct WindowClosingTests {
     #expect(window.forms.closingQuestion?.discard == "Discard")
     #expect(window.forms.closingQuestion?.keepEditing == "Keep editing")
 
-    // On another tab, the window still holds the form and its changes: it still asks.
+    // On another tab, the window still holds the form and its changes: it still asks. This step holds only that a
+    // change of tab doesn't take the question away. It can't tell a mark that lives with the form's own state, as
+    // `holdsTypedChanges` keeps it, from one cleared when the form's screen goes (`onDisappear`): both pass it.
     window.place.select(.lists)
     await until { window.tabs?.selectedTab?.title == "Lists" }
     #expect(window.forms.closingQuestion?.title == "Discard this item?")
@@ -104,6 +107,39 @@ struct WindowClosingTests {
     try #require(window.textInput(holding: "Socks", inSheet: true)).type(" with stripes")
     await until { window.forms.closingQuestion?.title == "Discard your changes?" }
     try await window.closeSheet()
+  }
+
+  @Test("A changed add form and a changed New list at once ask the edit forms' question")
+  func bothKindsAsk() async throws {
+    let (instance, session) = try await Self.signedIn()
+    defer { withExtendedLifetime(instance) {} }
+    let window = try FrameWindow(session: session)
+    defer { window.close() }
+    await until { window.tabs?.selectedTab?.title == "Home" }
+
+    // A typed add form on the Add tab: the add form's own question.
+    try await window.searchOnAddScreen("Socks")
+    try #require(window.textInput(holding: "Socks")).type(" with stripes")
+    await until { window.forms.closingQuestion != nil }
+    #expect(window.forms.closingQuestion?.title == "Discard this item?")
+
+    // A typed New list on the Lists tab, while the add form keeps its changes: both kinds hold changes, and the window
+    // asks "Discard your changes?".
+    window.place.select(.lists)
+    await until { window.tabs?.selectedTab?.title == "Lists" && window.barItem("New list") != nil }
+    try window.press(#require(window.barItem("New list")))
+    await until { window.navigationTitles.contains("New list") && window.textInput(holding: "", inSheet: true) != nil }
+    #expect(window.forms.closingQuestion?.title == "Discard this item?")
+    try #require(window.textInput(holding: "", inSheet: true)).type("Holidays")
+    await until { window.forms.closingQuestion?.title == "Discard your changes?" }
+    #expect(window.forms.closingQuestion?.title == "Discard your changes?")
+    #expect(window.forms.closingQuestion?.discard == "Discard")
+    #expect(window.forms.closingQuestion?.keepEditing == "Keep editing")
+
+    // Without New list, only the add form holds changes: the add form's question again.
+    try #require(window.presented).dismiss(animated: false)
+    await until { window.presented == nil && window.forms.closingQuestion?.title == "Discard this item?" }
+    #expect(window.forms.closingQuestion?.title == "Discard this item?")
   }
 
   @Test("After Discard, the typed text is gone, and is not restored")

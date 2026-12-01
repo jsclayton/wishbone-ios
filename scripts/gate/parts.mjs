@@ -69,6 +69,7 @@ export const shards = [
   {
     name: 'journeys-3',
     tests: [
+      'EditListJourney/testEditListHoldsTypedChanges',
       'FirstSyncFailedJourney/testFirstSyncFailed',
       'MoveJourney/testMove',
       'ReorderJourney/testReorder',
