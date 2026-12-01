@@ -44,6 +44,10 @@ import {
   keepStartLogs,
   launchFlake,
   launchFlakeIn,
+  launchdSimIn,
+  midRunShutdownFlake,
+  midRunShutdownIn,
+  readLaunchdSim,
   queryStallFlake,
   queryStallFlakeIn,
   parseArguments,
@@ -1700,4 +1704,171 @@ test("the simulator's logs at a shutdown go where CI uploads a first try, and a 
   assert.match(text, /SIM state Booted -> Shutdown/);
   assert.ok(!text.includes('old line\nold line\nold line\nold line\nold line'), 'it keeps only the end of a long log');
   assert.match(text, /system\.log: not there/);
+});
+
+/** The failure of run 46064638346 attempt 1's journeys-1 on CI, as the gate reads it. */
+const endedBySigterm = 'Test crashed with signal term.';
+/** That run's simulator's launchd_sim, before the shutdown and after Xcode booted it again. */
+const shutDownLaunchdSim = { before: '3089', after: '21478' };
+
+/** The lines of `ps -axo pid=,args=` on a Mac with the gate's simulator and another one booted. */
+const psLines = [
+  '    1 /sbin/launchd',
+  ' 2665 /Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/XPCServices/com.apple.CoreSimulator.CoreSimulatorService.xpc/Contents/MacOS/com.apple.CoreSimulator.CoreSimulatorService',
+  ' 3001 launchd_sim /Users/runner/Library/Developer/CoreSimulator/Devices/OTHER/data/var/run/launchd_bootstrap.plist',
+  ' 3089 launchd_sim /Users/runner/Library/Developer/CoreSimulator/Devices/SIM/data/var/run/launchd_bootstrap.plist',
+  ' 3200 /Users/runner/Library/Developer/CoreSimulator/Devices/SIM/data/Containers/Bundle/Application/X/Wishbone.app/Wishbone',
+].join('\n');
+
+test("the simulator's launchd_sim is the one whose bootstrap file is in its own folder", () => {
+  assert.equal(launchdSimIn(psLines, 'SIM'), '3089');
+  assert.equal(launchdSimIn(psLines, 'OTHER'), '3001');
+  // A process of the simulator that isn't its launchd_sim, and a simulator that isn't booted, have none.
+  assert.equal(launchdSimIn(psLines.replace(/^ 3089 .*$/m, ''), 'SIM'), null);
+  assert.equal(launchdSimIn(psLines, 'NONE'), null);
+});
+
+test("the read of the simulator's launchd_sim asks ps on the Mac, and a ps that fails is unread, not none", async () => {
+  const calls = [];
+  const host = async (file, args, limitMs) => {
+    calls.push([file, args, limitMs]);
+    return psLines;
+  };
+  assert.equal(await readLaunchdSim('SIM', host), '3089');
+  assert.deepEqual(calls.map(([file, args]) => [file, args]), [['ps', ['-axo', 'pid=,args=']]]);
+  assert.ok(calls[0][2] >= 5_000, 'ps has a limit of its own');
+  assert.equal(await readLaunchdSim('SIM', async () => Promise.reject(Object.assign(new Error("didn't return within 30s"), { timedOut: true }))), undefined);
+});
+
+test('a test runner that ended by SIGTERM while the simulator booted again is the mid-run shutdown, as on CI', () => {
+  const reading = journeysReading({ [claim]: 'pass', [dropGift]: 'fail', [signIn]: 'pass' }, { [dropGift]: [endedBySigterm] });
+  assert.deepEqual(midRunShutdownIn(reading, shutDownLaunchdSim), {
+    tests: [dropGift],
+    shutDown: true,
+    what: 'its launchd_sim was 3089 before the run and 21478 after it',
+  });
+  // When the shutdown came in the last test, nothing booted the simulator again.
+  assert.equal(midRunShutdownIn(reading, { before: '3089', after: null }).shutDown, true);
+});
+
+test('a test runner that ended by SIGTERM on a simulator that stayed up, or that ps did not read, is not the mid-run shutdown', () => {
+  const reading = journeysReading({ [dropGift]: 'fail' }, { [dropGift]: [endedBySigterm] });
+  for (const launchdSim of [{ before: '3089', after: '3089' }, { before: '3089', after: undefined }, { before: undefined, after: '21478' }, { before: null, after: '21478' }, {}]) {
+    const found = midRunShutdownIn(reading, launchdSim);
+    assert.equal(found.shutDown, false, JSON.stringify(launchdSim));
+    assert.deepEqual(found.tests, [dropGift]);
+  }
+  assert.equal(midRunShutdownIn(reading, { before: '3089', after: undefined }).what, 'its launchd_sim was 3089 before the run and unread after it');
+  assert.equal(midRunShutdownIn(reading, { before: null, after: '21478' }).what, 'its launchd_sim was none before the run and 21478 after it');
+});
+
+test('an end by another signal, or a failure of any other kind beside the SIGTERM, is not the mid-run shutdown', () => {
+  const fails = (messages) => midRunShutdownIn(journeysReading({ [dropGift]: 'fail', [claim]: 'fail' }, messages), shutDownLaunchdSim);
+  assert.equal(fails({ [dropGift]: [endedBySigterm], [claim]: ['ClaimJourney.swift:80: Claimed did not show'] }), null);
+  assert.equal(fails({ [dropGift]: [endedBySigterm, 'DropGiftJourney.swift:40: The gift did not go'], [claim]: [endedBySigterm] }), null);
+  assert.equal(fails({ [dropGift]: ['Test crashed with signal kill.'], [claim]: [endedBySigterm] }), null);
+  assert.equal(fails({ [dropGift]: [endedBySigterm], [claim]: [] }), null);
+  assert.equal(midRunShutdownIn(journeysReading({ [dropGift]: 'pass' }), shutDownLaunchdSim), null);
+  assert.equal(midRunShutdownIn(readTestResults(undefined), shutDownLaunchdSim), null);
+});
+
+test("the mid-run shutdown's message is Xcode's for a runner that SIGTERM ended, and no other", () => {
+  assert.match(endedBySigterm, midRunShutdownFlake.message);
+  assert.doesNotMatch('Test crashed with signal kill.', midRunShutdownFlake.message);
+  assert.doesNotMatch('Test crashed with signal abrt.', midRunShutdownFlake.message);
+  assert.doesNotMatch(`DropGiftJourney.swift:40: ${endedBySigterm}`, midRunShutdownFlake.message);
+});
+
+/** A run of the journeys that ends as each of `outcomes` says, as `journeysRuns` does, with the mid-run shutdown too. */
+function shutdownRuns(...outcomes) {
+  const runs = [];
+  const sigterm = journeysReading({ [dropGift]: 'fail', [signIn]: 'pass' }, { [dropGift]: [endedBySigterm] });
+  const readings = {
+    shutdown: { passed: false, reading: sigterm, launchdSim: shutDownLaunchdSim },
+    sigterm: { passed: false, reading: sigterm, launchdSim: { before: '3089', after: '3089' } },
+    flake: { passed: false, reading: journeysReading({ [signIn]: 'fail' }, { [signIn]: [noProcessID] }), launchdSim: { before: '3089', after: '3089' } },
+    hang: { passed: false, reading: journeysReading({ [claim]: 'fail' }, { [claim]: [hungChange] }), launchdSim: { before: '3089', after: '3089' } },
+    pass: { passed: true, reading: journeysReading({ [signIn]: 'pass' }), launchdSim: { before: '21478', after: '21478' } },
+  };
+  return {
+    runOnce: async () => {
+      runs.push(outcomes[runs.length]);
+      return readings[outcomes[runs.length - 1]];
+    },
+    runs,
+  };
+}
+
+test("journeys that fail with the mid-run shutdown start the simulator again, run again once, and name the launchd_sim", async () => {
+  const { runOnce, runs } = shutdownRuns('shutdown', 'pass');
+  const events = [];
+  const lines = [];
+  const passed = await runAgainOnFlake(
+    async () => {
+      events.push('run');
+      return runOnce();
+    },
+    {
+      keep: () => (events.push('keep'), ['first.xcresult', 'first.log']),
+      startAgain: async () => events.push('start again'),
+      say: (line) => lines.push(line),
+    },
+  );
+  assert.equal(passed, true);
+  assert.deepEqual(runs, ['shutdown', 'pass']);
+  assert.deepEqual(events, ['run', 'keep', 'start again', 'run']);
+  assert.deepEqual(lines, [
+    `  ${dropGift}: the test runner ended by SIGTERM, and the simulator shut down during the run: its launchd_sim was 3089 before the run and 21478 after it (the named flake "${midRunShutdownFlake.name}"), so this run of the journeys runs again, once. The first run is in first.xcresult and first.log.`,
+  ]);
+});
+
+test("journeys whose test runner ended by SIGTERM with no shutdown are red, run once, and say what was read", async () => {
+  const { runOnce, runs } = shutdownRuns('sigterm', 'pass');
+  const lines = [];
+  let kept = 0;
+  let starts = 0;
+  const passed = await runAgainOnFlake(runOnce, { keep: () => (kept += 1, []), startAgain: async () => (starts += 1), say: (line) => lines.push(line) });
+  assert.equal(passed, false);
+  assert.deepEqual(runs, ['sigterm']);
+  assert.equal(kept, 0);
+  assert.equal(starts, 0);
+  assert.deepEqual(lines, [
+    `  ${dropGift}: the test runner ended by SIGTERM, but not as the simulator shuts down during the run (the named flake "${midRunShutdownFlake.name}"): its launchd_sim was 3089 before the run and 3089 after it. So this run of the journeys doesn't run again.`,
+  ]);
+});
+
+test('journeys run again only once with the mid-run shutdown too, and start the simulator again only for it', async () => {
+  for (const [outcomes, wantedStarts] of [
+    [['shutdown', 'shutdown'], 1],
+    [['shutdown', 'hang'], 1],
+    [['hang', 'shutdown'], 0],
+    [['flake', 'shutdown'], 0],
+  ]) {
+    const { runOnce, runs } = shutdownRuns(...outcomes, 'pass');
+    let starts = 0;
+    assert.equal(await runAgainOnFlake(runOnce, { keep: () => [], startAgain: async () => (starts += 1), say: () => {} }), false);
+    assert.deepEqual(runs, outcomes);
+    assert.equal(starts, wantedStarts, outcomes.join(', '));
+  }
+});
+
+test("the start again after a shutdown during the journeys says why in each part's line", async () => {
+  const lines = [];
+  const applier = await startSimulator({
+    boot: async () => {},
+    hold: async () => {},
+    putInDefault: async () => 'applier',
+    keepLogs: () => 'kept',
+    say: (line) => lines.push(line),
+    first: ' again, after it shut down during the journeys',
+  });
+  assert.equal(applier, 'applier');
+  assert.deepEqual(
+    lines.map((line) => line.replace(/ \([^)]*\)$/, '')),
+    [
+      "✓ Booted the gate's simulator again, after it shut down during the journeys",
+      "✓ Held the simulator's status bar still again, after it shut down during the journeys",
+      '✓ Put the simulator in the default settings again, after it shut down during the journeys',
+    ],
+  );
 });
