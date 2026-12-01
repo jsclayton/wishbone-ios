@@ -103,6 +103,12 @@ public struct PeoplePage: Equatable, Sendable {
   /// it. See "Scope" under "The admin" in `docs/spec.md`.
   public let forAdmin: ForAdmin?
 
+  /// Whether the toolbar has the add menu, with New user: for the admin only. See Content in
+  /// `docs/screens/people.md`.
+  public var hasAddMenu: Bool {
+    forAdmin != nil
+  }
+
   /// Whether the page has anyone to show. With nobody, the page shows the empty state once a sync has ended.
   public var isEmpty: Bool {
     parts.isEmpty && forAdmin == nil

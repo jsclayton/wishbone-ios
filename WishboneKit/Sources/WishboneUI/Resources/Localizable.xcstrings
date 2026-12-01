@@ -144,6 +144,16 @@
     "%@ was removed" : {
       "comment" : "A change of an item: the store link was removed"
     },
+    "%@ wasn't added to %@. Add them from the group's page." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wasn't added to %2$@. Add them from the group's page."
+          }
+        }
+      }
+    },
     "%@ · %@" : {
       "comment" : "A Given or Received heading: the occasion's name, then the date it fell on, with the year",
       "localizations" : {
@@ -352,6 +362,9 @@
     "%lld of these" : {
 
     },
+    "%lld selected" : {
+
+    },
     "%lld, can't go higher" : {
       "comment" : "VoiceOver: how many of a gift, when the giver can't raise it"
     },
@@ -513,6 +526,12 @@
     "Check your name." : {
 
     },
+    "Choose" : {
+      "comment" : "A birthday's month or day that is not picked yet"
+    },
+    "Choose a month and day." : {
+
+    },
     "Choose a photo" : {
 
     },
@@ -593,6 +612,9 @@
 
     },
     "Discard this item?" : {
+
+    },
+    "Discard this user?" : {
 
     },
     "Discard your changes?" : {
@@ -750,6 +772,15 @@
 
     },
     "Good to know" : {
+
+    },
+    "Groups" : {
+
+    },
+    "Groups decide who sees %@'s lists. A user in no group is seen only by their parents and by you." : {
+
+    },
+    "Groups decide who sees this user's lists. A user in no group is seen only by their parents and by you." : {
 
     },
     "Hidden until %@" : {
@@ -992,6 +1023,9 @@
     "New list" : {
 
     },
+    "New user" : {
+
+    },
     "Newest" : {
 
     },
@@ -1132,6 +1166,9 @@
 
     },
     "Other people can then claim it." : {
+
+    },
+    "Parents" : {
 
     },
     "Part" : {

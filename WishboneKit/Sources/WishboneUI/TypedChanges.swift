@@ -38,6 +38,9 @@ public enum FormKind: Hashable, Sendable {
 
   /// Edit item, Edit list, or New list.
   case changes
+
+  /// The New user form.
+  case newUser
 }
 
 /// The question that a window asks before it closes while a form holds typed changes, with its two buttons: Discard,
@@ -46,7 +49,8 @@ public enum FormKind: Hashable, Sendable {
 ///
 /// **Provisional.** Plain default: the system's confirmation.
 public struct ClosingQuestion: Equatable, Sendable {
-  /// "Discard this item?" when only add forms hold changes, and "Discard your changes?" otherwise.
+  /// "Discard this item?" when only add forms hold changes, "Discard this user?" when only New user does, and
+  /// "Discard your changes?" otherwise.
   public let title: String
 
   /// The button that closes the window.
@@ -57,9 +61,11 @@ public struct ClosingQuestion: Equatable, Sendable {
 
   init(kinds: Set<FormKind>) {
     title =
-      kinds == [.newItem]
-      ? String(localized: "Discard this item?", bundle: #bundle)
-      : String(localized: "Discard your changes?", bundle: #bundle)
+      switch kinds {
+      case [.newItem]: String(localized: "Discard this item?", bundle: #bundle)
+      case [.newUser]: String(localized: "Discard this user?", bundle: #bundle)
+      default: String(localized: "Discard your changes?", bundle: #bundle)
+      }
     discard = String(localized: "Discard", bundle: #bundle)
     keepEditing = String(localized: "Keep editing", bundle: #bundle)
   }

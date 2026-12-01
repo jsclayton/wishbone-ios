@@ -94,6 +94,20 @@ public struct APIClient: Sendable {
     try await versioned(.updateUser(id, changes, key: key))
   }
 
+  /// `POST /users`: makes a user, for the admin only. `key` is the form's own `Idempotency-Key`, so a second Save
+  /// after a lost answer makes one user. Gives back the new user, with the version that the answer carried. A parent
+  /// who doesn't exist is a 422 `reference_not_found`.
+  public func createUser(_ user: NewUser, key: String) async throws(APIError) -> Versioned<User> {
+    try await versioned(.createUser(user, key: key))
+  }
+
+  /// `POST /groups/{id}/users`: adds the user directly to the group, for the admin only. A user who is in it
+  /// directly already is a 409 `already_in_group`, which counts as success. Gives back the user, with the version
+  /// that the answer carried.
+  public func addUser(_ userID: String, toGroup groupID: String) async throws(APIError) -> Versioned<User> {
+    try await versioned(.addGroupUser(userID, toGroup: groupID))
+  }
+
   /// `POST /users/me/confirm-profile`: the session's own user confirms their profile. Gives back the user, with the
   /// version that the answer carried. A profile that is already confirmed keeps its first time.
   public func confirmProfile() async throws(APIError) -> Versioned<User> {

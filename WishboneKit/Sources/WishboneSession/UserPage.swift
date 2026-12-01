@@ -41,6 +41,11 @@ public struct UserPage: Equatable, Sendable {
   /// the part.
   public let otherLists: [ListRow]
 
+  /// For the admin, after New user: each group picked that didn't take the user, by name. A line names each one:
+  /// "{name} wasn't added to {group}. Add them from the group's page." A group goes from it once the copy holds the
+  /// user directly in it. Empty for anyone else, and for a user that New user didn't make in this launch.
+  public let groupsThatDidntTake: [PickedGroup]
+
   /// A birthday as the header shows it.
   public struct Birthday: Equatable, Sendable {
     public let month: Int
@@ -150,7 +155,10 @@ extension SessionModel {
       primaryList: primaryList,
       seesClaimsAsParent: seesClaimsAsParent,
       items: items.map { UserPage.Item(row: $0, claim: isOwn || isRecipient ? nil : UserPage.Claim($0)) },
-      otherLists: lists.filter { !$0.isPrimary && $0.recipientIDs.contains(id) }
+      otherLists: lists.filter { !$0.isPrimary && $0.recipientIDs.contains(id) },
+      groupsThatDidntTake: (groupsThatDidntTake[id] ?? []).filter { group in
+        members(.groupUsers, of: group.id)?.contains(id) != true
+      }
     )
   }
 }

@@ -18,7 +18,7 @@ The admin adds a person to the instance. Only the admin makes users: Wishbone ha
 
 The form sends no time zone. The user's own device reports it.
 
-**Provisional.** Plain default: a system form in a sheet. Parents and Groups are rows that push a picker each, inside the sheet.
+**Provisional.** Plain default: a system form in a sheet. Parents and Groups are rows that push a picker each, inside the sheet. Each picker is a system list of names, with a checkmark on each one picked. The month and the day start unpicked, so the admin never saves a birthday that nobody chose.
 
 ## States
 
@@ -50,8 +50,11 @@ Decided in the spec: "New user", and the fields "Name", "Last name", "Birthday",
 | Where | Words |
 |---|---|
 | The year | "Year (optional)" |
-| Groups, footer | "Groups decide who sees {name}'s lists. A user in no group is seen only by their parents and by you." |
+| Groups, footer | "Groups decide who sees {name}'s lists. A user in no group is seen only by their parents and by you." Before a name is typed: "Groups decide who sees this user's lists. …" |
+| Parents and Groups, the count | "{n} selected" |
+| A month or a day not picked yet | "Choose" |
 | Name is empty | "Enter a name." |
+| No month or day | "Choose a month and day." |
 | Leave with changes | "Discard this user?", with "Discard" and "Keep editing" |
 
 ## Accessibility
