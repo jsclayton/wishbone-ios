@@ -831,6 +831,16 @@ test("the query stall flake is a named flake in the docs, with the gate's bounds
   assert.ok(entry.includes(`at least ${idleMainShare * 100}% of its samples`));
 });
 
+test('the mid-run shutdown flake is a named flake in the docs, with what CI does before it', () => {
+  const docs = readFileSync(new URL('../../docs/development.md', import.meta.url), 'utf8');
+  const named = docs.slice(docs.indexOf('### Named flakes'), docs.indexOf('### Seen on CI, not retried'));
+  // The entry starts a sentence, so its first letter is a capital.
+  const heading = `**${midRunShutdownFlake.name[0].toUpperCase()}${midRunShutdownFlake.name.slice(1)}.**`;
+  assert.ok(named.includes(heading));
+  const entry = named.slice(named.indexOf(heading));
+  assert.ok(entry.includes('`scripts/gate/runtimes.mjs`'));
+});
+
 test('the query stall flake shares the one run again with the launch and hang flakes', async () => {
   for (const outcomes of [['query', 'query'], ['query', 'flake'], ['flake', 'query'], ['hang', 'query'], ['query', 'fail']]) {
     const { runOnce, runs } = journeysRuns(...outcomes, 'pass');

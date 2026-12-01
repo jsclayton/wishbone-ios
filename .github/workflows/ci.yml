@@ -253,7 +253,9 @@ jobs:
       MISE_ENABLE_TOOLS: node,just
     if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
-    timeout-minutes: 80
+    # The gate's steps of journeys-1 add up to 70 minutes. The rest is the
+    # job's own steps, the deletion of the runtimes with its limit of 5 among them.
+    timeout-minutes: 85
     strategy:
       # Every shard runs to its end, so one run shows each shard's result, and
       # "Re-run failed jobs" runs only the shard that failed.
@@ -289,6 +291,17 @@ jobs:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: swiftpm-${{ runner.os }}-${{ runner.arch }}-
+      # The image's simulator runtimes other than iOS go before the boot. The
+      # image has a tvOS 27.0 and a watchOS 27.0 runtime twice, and
+      # simdiskimaged unmounts the volume of each duplicate by force, at the
+      # login and in its scan every 10 minutes. In run 46064638346 that crashed
+      # SimLaunchHost and shut the gate's simulator down mid-run (the named
+      # flake "the gate's simulator shuts down during the journeys",
+      # docs/development.md). A deleted runtime isn't registered, so no scan
+      # mounts it again. A failed deletion is a warning: the gate runs as before.
+      - name: Delete the simulator runtimes that the gate doesn't use
+        timeout-minutes: 5
+        run: node scripts/gate/runtimes.mjs
       # The simulator's first boot on a new runner takes minutes, and uses the
       # whole runner. It starts only when every download is done:
       # - In run 45885449080, two shards that booted before mise's install
@@ -310,6 +323,12 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: node scripts/gate/main.mjs "--part=$SHARD"
+      # simdiskimaged's force unmounts of runtime volumes, before the runtimes
+      # were deleted and after it, so a pass shows them too.
+      - name: Read the runtime volumes' force unmounts
+        if: always()
+        timeout-minutes: 2
+        run: node scripts/gate/runtimes.mjs --unmounts
       # The part's record, for the Gate result job, which adds the parts up.
       - if: always() && hashFiles('build/gate/part-*.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
