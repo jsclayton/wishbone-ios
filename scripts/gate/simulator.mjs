@@ -11,8 +11,8 @@
 //
 // Every `xcodebuild` writes its log, and its result bundle, to the results folder. The script prints one line for
 // each run. A run of the journeys that fails with the named flake "the app's launch gets no process ID on a busy
-// machine", with "a `simctl ui` call hangs on a CI runner", or with "XCTest's UI query times out while the runner
-// stalls", runs again, once (`runAgainOnFlake`).
+// machine", with "a `simctl ui` call hangs on a CI runner", with "XCTest's UI query times out while the runner
+// stalls", or with "the gate's simulator shuts down during the journeys", runs again, once (`runAgainOnFlake`).
 //
 // `--shard=<name>` runs one shard of the journeys (parts.mjs), as a job of the dispatched Gate run in CI does: only
 // the shard's journeys, in both runs, and the hosted tests only when the shard has them.
@@ -950,9 +950,10 @@ export function keepStartLogs({ directory, simulator, sighting, logs = path.join
  * `settingsApplier` that it used. A line for each part, with its time. When a call of the start finds the
  * simulator shut down (`shutDownBySelf`), the start keeps its logs (`keepLogs(sighting)`, which returns where), and
  * runs again from the boot, at most `startReboots` times. Any other failure, and a shutdown after that, is red.
- * Resolves with the applier.
+ * Resolves with the applier. `first` follows each part's name in the first try's lines: the start again after a
+ * shutdown during the journeys gives its reason there.
  */
-export async function startSimulator({ boot, hold, putInDefault, keepLogs, say = console.log, reboots = startReboots }) {
+export async function startSimulator({ boot, hold, putInDefault, keepLogs, say = console.log, reboots = startReboots, first = '' }) {
   const timed = async (what, work) => {
     const started = Date.now();
     const result = await work();
@@ -960,7 +961,7 @@ export async function startSimulator({ boot, hold, putInDefault, keepLogs, say =
     return result;
   };
   for (let sighting = 1; ; sighting += 1) {
-    const again = sighting === 1 ? '' : ' again';
+    const again = sighting === 1 ? first : ' again';
     try {
       await timed(`Booted the gate's simulator${again}`, boot);
       await timed(`Held the simulator's status bar still${again}`, hold);
@@ -981,7 +982,10 @@ export async function startSimulator({ boot, hold, putInDefault, keepLogs, say =
 /**
  * Boots the gate's simulator, holds its status bar still, and puts it in the default settings, with a line for
  * each part and its time (`startSimulator`). The simulator's logs at a shutdown go in `directory`. Returns
- * `{ simulator, applier }`: the simulator's ID, and the `settingsApplier` that knows its settings.
+ * `{ simulator, applier, startAgain }`: the simulator's ID, the `settingsApplier` that knows its settings, and a
+ * function that runs the start again after the simulator shut down during the journeys, and resolves with the new
+ * applier. The start again boots the simulator when it is still shut down, and holds its status bar again, which a
+ * new boot lets go.
  */
 export async function prepareSimulator({ directory, say = console.log, relative = (file) => file }) {
   const started = Date.now();
@@ -989,19 +993,28 @@ export async function prepareSimulator({ directory, say = console.log, relative 
   say(`✓ Found the gate's simulator (${duration(Date.now() - started)})`);
   // One record for every applier of the step, so that each hang's files have names of their own.
   const record = hangRecord({ directory, relative });
-  const applier = await startSimulator({
-    boot: () => simctl(['bootstatus', simulator, '-b'], { stdio: 'ignore' }),
-    hold: () => holdStatusBar(simulator),
-    // A new applier each time: it runs every call, because the simulator that booted again can be in any setting.
-    putInDefault: async () => {
-      const one = settingsApplier(simulator, { record });
-      await one.apply(settings[0], { limitMs: readinessCallLimitMs, answerLimitMs: readinessAnswerLimitMs });
-      return one;
-    },
-    keepLogs: (sighting) => relative(keepStartLogs({ directory, simulator, sighting })),
-    say,
-  });
-  return { simulator, applier };
+  const start = ({ first = '', logs = (sighting) => sighting } = {}) =>
+    startSimulator({
+      boot: () => simctl(['bootstatus', simulator, '-b'], { stdio: 'ignore' }),
+      hold: () => holdStatusBar(simulator),
+      // A new applier each time: it runs every call, because the simulator that booted again can be in any setting.
+      putInDefault: async () => {
+        const one = settingsApplier(simulator, { record });
+        await one.apply(settings[0], { limitMs: readinessCallLimitMs, answerLimitMs: readinessAnswerLimitMs });
+        return one;
+      },
+      keepLogs: (sighting) => relative(keepStartLogs({ directory, simulator, sighting: logs(sighting) })),
+      say,
+      first,
+    });
+  const applier = await start();
+  let starts = 0;
+  const startAgain = () => {
+    starts += 1;
+    // Its logs at a shutdown have names of their own, beside those of the step's start.
+    return start({ first: ' again, after it shut down during the journeys', logs: (sighting) => `again-${starts}-${sighting}` });
+  };
+  return { simulator, applier, startAgain };
 }
 
 /**
@@ -1098,15 +1111,81 @@ export function queryStallFlakeIn(reading, spindumpOf) {
 }
 
 /**
- * Runs `runOnce` (a run of the journeys, which resolves with `{ passed, reading }`), and runs it again once when it
- * failed with the launch flake's signature (`launchFlakeIn`), the hang flake's (`hangFlakeIn`), or the UI query's
- * stall (`queryStallFlakeIn`, with `spindumpOf`, which must read the first run's bundle before `keep()` moves it).
- * Before the second run, `keep()` moves the first run's files aside, and returns where they are, for the line. Any
- * other failure, and a second run that fails in any way, with a flake too, is red. A UI query's time-out whose
- * spindump doesn't show the stall is red, and its line says what the spindump showed. Resolves with whether the last
- * run passed.
+ * The named flake "the gate's simulator shuts down during the journeys" in docs/development.md. On a CI runner,
+ * CoreSimulator's disk image service unmounted another simulator runtime by force while the journeys ran,
+ * SimLaunchHost, which loads each runtime's launchd library, crashed on it, and the gate's simulator shut down. Its launchd
+ * ended every process in it, the test runner too, so Xcode failed the running test with "Test crashed with signal
+ * term.", booted the simulator again, and ran the tests that were left. The message alone isn't the flake: the
+ * simulator's `launchd_sim` must have changed during the run, or be gone (`midRunShutdownIn`).
  */
-export async function runAgainOnFlake(runOnce, { keep, say = console.log, spindumpOf = () => null }) {
+export const midRunShutdownFlake = {
+  name: "the gate's simulator shuts down during the journeys",
+  message: /^Test crashed with signal term\.$/,
+};
+
+/**
+ * The process ID of the simulator's `launchd_sim`, from the lines of `ps -axo pid=,args=`: the one whose
+ * bootstrap file is in the simulator's own folder. null when there is none: the simulator isn't booted.
+ */
+export function launchdSimIn(ps, simulator) {
+  for (const line of ps.split('\n')) {
+    const match = line.match(/^\s*(\d+)\s+(\S+)\s+(.*)$/);
+    if (match !== null && path.basename(match[2]) === 'launchd_sim' && match[3].includes(`/Devices/${simulator}/`)) return match[1];
+  }
+  return null;
+}
+
+/** The limit of the `ps` call that finds the simulator's `launchd_sim`. On CI, a `ps` of a hang's record took more than 5 s. */
+const launchdSimReadLimitMs = 30_000;
+
+/**
+ * Reads the process ID of the simulator's `launchd_sim` from the Mac, with `host` (as `runWithLimit`). Resolves
+ * with it, with null when the simulator has none, or with undefined when `ps` failed.
+ */
+export async function readLaunchdSim(simulator, host = runWithLimit) {
+  try {
+    return launchdSimIn(await host('ps', ['-axo', 'pid=,args='], launchdSimReadLimitMs), simulator);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a reading of a run of the journeys failed only with the test runner's end by SIGTERM: at least one test
+ * failed, and each failure message of each failed test is that end. Then `launchdSim`, the simulator's
+ * `launchd_sim` before and after the run (`readLaunchdSim`), says whether it is the flake: the simulator shut down
+ * during the run when `before` is a process ID, and `after` is another, or null. A `launchd_sim` that `ps` didn't
+ * read is no proof.
+ *
+ * Returns `{ tests, shutDown, what }`: the names of the tests that failed, whether the simulator shut down, and what
+ * was read of its `launchd_sim`. Returns null when the failure isn't the end by SIGTERM alone.
+ */
+export function midRunShutdownIn(reading, launchdSim = {}) {
+  if (reading.tests === null || reading.failed.length === 0) return null;
+  const messages = (name) => reading.messages?.[name] ?? [];
+  const ended = (name) => messages(name).length > 0 && messages(name).every((message) => midRunShutdownFlake.message.test(message));
+  if (!reading.failed.every(ended)) return null;
+  const { before, after } = launchdSim;
+  const words = (pid) => (pid === undefined ? 'unread' : pid === null ? 'none' : pid);
+  return {
+    tests: reading.failed,
+    shutDown: typeof before === 'string' && after !== undefined && after !== before,
+    what: `its launchd_sim was ${words(before)} before the run and ${words(after)} after it`,
+  };
+}
+
+/**
+ * Runs `runOnce` (a run of the journeys, which resolves with `{ passed, reading, launchdSim }`), and runs it again
+ * once when it failed with the launch flake's signature (`launchFlakeIn`), the hang flake's (`hangFlakeIn`), the UI
+ * query's stall (`queryStallFlakeIn`, with `spindumpOf`, which must read the first run's bundle before `keep()`
+ * moves it), or a shutdown of the simulator during the run (`midRunShutdownIn`, with the run's `launchdSim`).
+ * Before the second run, `keep()` moves the first run's files aside, and returns where they are, for the line. After
+ * a shutdown, `startAgain()` then runs the simulator's start again. Any other failure, and a second run that fails
+ * in any way, with a flake too, is red. A UI query's time-out whose spindump doesn't show the stall is red, and its
+ * line says what the spindump showed. So is an end by SIGTERM with no shutdown, and its line says what was read of
+ * the simulator. Resolves with whether the last run passed.
+ */
+export async function runAgainOnFlake(runOnce, { keep, say = console.log, spindumpOf = () => null, startAgain = async () => {} }) {
   const first = await runOnce();
   if (first.passed) return true;
   const launches = launchFlakeIn(first.reading);
@@ -1117,13 +1196,20 @@ export async function runAgainOnFlake(runOnce, { keep, say = console.log, spindu
     for (const query of queries) say(`    ${query.name}: ${query.what}.`);
     return false;
   }
-  if (launches === null && hangs === null && queries === null) return false;
+  const shutdown = launches === null && hangs === null && queries === null ? midRunShutdownIn(first.reading, first.launchdSim) : null;
+  if (shutdown !== null && !shutdown.shutDown) {
+    say(`  ${shutdown.tests.join(', ')}: the test runner ended by SIGTERM, but not as the simulator shuts down during the run (the named flake "${midRunShutdownFlake.name}"): ${shutdown.what}. So this run of the journeys doesn't run again.`);
+    return false;
+  }
+  if (launches === null && hangs === null && queries === null && shutdown === null) return false;
   const kept = keep();
   let why;
   if (launches !== null) why = `${launches.join(', ')}: XCTest gave up on the launch (the named flake "${launchFlake.name}")`;
   else if (hangs !== null) why = `${hangs.join(', ')}: a simctl ui call hung until the change had no time left (the named flake "${hangFlake.name}")`;
-  else why = `${queries.map((query) => `${query.name}: XCTest's UI query timed out, and ${query.what}`).join('; ')} (the named flake "${queryStallFlake.name}")`;
+  else if (queries !== null) why = `${queries.map((query) => `${query.name}: XCTest's UI query timed out, and ${query.what}`).join('; ')} (the named flake "${queryStallFlake.name}")`;
+  else why = `${shutdown.tests.join(', ')}: the test runner ended by SIGTERM, and the simulator shut down during the run: ${shutdown.what} (the named flake "${midRunShutdownFlake.name}")`;
   say(`  ${why}, so this run of the journeys runs again, once. The first run is in ${kept.join(' and ')}.`);
+  if (shutdown !== null) await startAgain();
   return (await runOnce()).passed;
 }
 
@@ -1188,8 +1274,9 @@ export async function runSimulatorTier({ root, directory, build = true, shard, s
   let helper = null;
   let simulator = null;
   let applier = null;
+  let startAgain = null;
   try {
-    ({ simulator, applier } = await prepareSimulator({ directory, say, relative }));
+    ({ simulator, applier, startAgain } = await prepareSimulator({ directory, say, relative }));
     if (build) {
       if (!(await run('Built the app and the test bundles for the simulator', buildArguments, { log: 'build.log' }))) return false;
       // After `just build`, the build has nothing to compile. The line says so.
@@ -1235,7 +1322,10 @@ export async function runSimulatorTier({ root, directory, build = true, shard, s
           TEST_RUNNER_WISHBONE_DOUBLE_LENGTH: journeys.doubleLength ? 'YES' : 'NO',
         };
         let reading = null;
+        // A simulator that shut down during the run has another launchd_sim after it, or none.
+        const launchdSim = { before: await readLaunchdSim(simulator) };
         const passed = await run(`The journeys in ${journeys.label}`, test(journeyTargets(shard), bundle), { log, bundle, env, onReading: (one) => (reading = one) });
+        launchdSim.after = await readLaunchdSim(simulator);
         for (const line of journeyTimeLines(reading?.times)) say(line);
         if (journeys.helper) {
           const hung = applier.hangs() - helperHangs;
@@ -1261,7 +1351,7 @@ export async function runSimulatorTier({ root, directory, build = true, shard, s
           for (const line of stateRecordLagLines(loggedStateRecordLags(logged))) say(line);
           for (const line of pageRetryLines(loggedPageRetries(logged))) say(line);
         }
-        return { passed, reading };
+        return { passed, reading, launchdSim };
       };
       const passed = await runAgainOnFlake(runJourneys, {
         // The first run's bundle and log stay, under other names, for a person to look at. The gate reads only the
@@ -1269,6 +1359,10 @@ export async function runSimulatorTier({ root, directory, build = true, shard, s
         keep: () => keepFirstTry(directory, bundle, log).map(relative),
         // Read before `keep` moves the first run's bundle.
         spindumpOf: (name) => readFailureSpindump(bundle, name),
+        // The helper of the run again applies its settings with the new applier.
+        startAgain: async () => {
+          applier = await startAgain();
+        },
         say,
       });
       if (!passed) return false;
