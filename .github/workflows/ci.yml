@@ -156,8 +156,8 @@ jobs:
   #
   # Each job's timeout-minutes is above the sum of the limits of its part's
   # steps (scripts/gate/steps.mjs), with a limit that can grow at its largest,
-  # with room for the job's own steps before the gate, so that a hung step is stopped by the gate, which says which step it
-  # was. A gate test holds it.
+  # with room for the job's own steps before the gate, so that a hung step is
+  # stopped by the gate, which says which step it was. A gate test holds it.
   gate-build:
     name: "Gate: build"
     env:

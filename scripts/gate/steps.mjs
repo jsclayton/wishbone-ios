@@ -40,11 +40,12 @@ export const allowedKnownIssues = [
 /**
  * The limit of the simulator step of each shard of the journeys (parts.mjs), when CI runs the shards side by side.
  * Each shard's step has the simulator's start, the hosted tests if the shard has them, and its journeys, twice: in
- * the four settings, and in the double-length pseudo-language. In the 4 Gate runs from 2026-11-29 to 2026-12-01
- * (46213145849, 46304125655, 46304127883 and 46622243173), the step of journeys-1 took 24m20s to 42m49s, with up to
- * 30m in the four settings, and the others 11m13s to 29m06s, with up to 18m in the four settings and 9m40s in double
- * length. Each limit holds the step with a resend for the named flake "a change of setting doesn't show in the app",
- * but not a run of the journeys again: that grows the limit (`shardRunAgainMs`).
+ * the four settings, and in the double-length pseudo-language. In the Gate runs from 2026-11-29 to 2026-12-01
+ * (46213145849, 46304125655, 46304127883 and 46622243173; journeys-1 in three of them, because its job in
+ * 46304125655 was cancelled), the step of journeys-1 took 24m20s to 42m49s, with up to 30m in the four settings and
+ * 8m04s in double length, and the others 11m13s to 29m06s, with up to 19m54s in the four settings and 7m35s in
+ * double length. Each limit holds the step with a resend for the named flake "a change of setting doesn't show in
+ * the app", but not a run of the journeys again: that grows the limit (`shardRunAgainMs`).
  */
 export const shardLimitMs = {
   'journeys-1': 70 * minute,
@@ -55,14 +56,18 @@ export const shardLimitMs = {
 
 /**
  * The time that a shard's simulator step gets on top of its limit, once, when it runs a run of its journeys again for
- * a named flake (`runAgainOnFlake` in simulator.mjs, which runs at most one run again). A run again repeats the run
- * that failed, and after the named flake "the gate's simulator shuts down during the journeys" it starts the
- * simulator again first, about 2 to 6 minutes on CI. So each is the shard's slowest run of its journeys in the four
- * settings in those runs (journeys-1 30 minutes, the others 18), and 10 minutes for a start again and a slower second
- * run. Seen in run 46622243173 attempt 1: journeys-4's run in the four settings failed after 18m08s, ran again in
- * 12m49s, and the step stopped at its limit of 40 minutes before its run in double length. With 30 more, it would
- * have ended at about 47 minutes. The limit grows only for a run again, so a step that hangs with no run again is
- * still stopped at its own limit.
+ * a named flake (`runAgainOnFlake` in simulator.mjs). Each of the step's two runs of the journeys, in the four
+ * settings and in double length, can run again once, so a step can run two runs again. The limit grows once, at the
+ * first run again, and is sized for one: a run again repeats the run that failed, and after the named flake "the
+ * gate's simulator shuts down during the journeys" it starts the simulator again first, about 2 to 6 minutes on CI.
+ * So each is the shard's slowest run of its journeys in the four settings in those runs (journeys-1 30 minutes, the
+ * others about 20), and 10 minutes for a start again and a slower second run. A second run again, in double length,
+ * fits in what is left with those runs' numbers: the slowest step, a run again of the slowest run in the four
+ * settings, and one of the slowest run in double length, make about 43 + 30 + 8 = 81 minutes for journeys-1 against
+ * 110, and about 29 + 20 + 8 = 57 for the others against 70. Seen in run 46622243173 attempt 1: journeys-4's run in
+ * the four settings failed after 18m08s, ran again in 12m49s, and the step stopped at its limit of 40 minutes before
+ * its run in double length. With 30 more, it would have ended at about 47 minutes. The limit grows only for a run
+ * again, so a step that hangs with no run again is still stopped at its own limit.
  */
 export const shardRunAgainMs = {
   'journeys-1': 40 * minute,
