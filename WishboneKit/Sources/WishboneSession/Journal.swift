@@ -139,6 +139,43 @@ public struct UnsentChange: Sendable, Equatable, Identifiable {
     /// decline. The invitation leaves the copy at once. One that an invite in the journal makes is named by its
     /// stand-in ID, until the invite's answer gives the server's.
     case withdrawInvitation(WithdrawnInvitation)
+
+    /// An edit of a profile, from the profile screen: `PATCH /users/{id}` with only the field that changed. The
+    /// user's own, or, for a parent or the admin, another user's. Each field is a change of its own. A new photo is
+    /// an upload before it, which the change names by the image's stand-in ID until the upload's answer gives the
+    /// server's. It never sends a time zone, and never confirms the profile. See "The For {name} part" in
+    /// `docs/spec.md`.
+    case editUser(UserEdit)
+  }
+}
+
+/// An edit of a user's profile, as an unsent change. See `UnsentChange.Action.editUser`.
+public struct UserEdit: Sendable, Equatable {
+  /// The user whose profile changes: the path that the edit sends.
+  public let userID: String
+
+  /// The user's name when the edit was made: what a late refusal names.
+  public let userName: String
+
+  /// Whether the user is the session's own: a late refusal then says "your profile".
+  public let isOwn: Bool
+
+  /// The merge patch: only the fields that change. An avatar whose upload waits is named by its stand-in ID.
+  public let changes: UserChanges
+
+  public init(userID: String, userName: String, isOwn: Bool, changes: UserChanges) {
+    self.userID = userID
+    self.userName = userName
+    self.isOwn = isOwn
+    self.changes = changes
+  }
+
+  /// The patch that is sent: an avatar whose upload the server refused, which is still named by its stand-in ID, is
+  /// left out, so the avatar stays as it is.
+  var sent: UserChanges {
+    var sent = changes
+    if case .some(.some(let id)) = changes.avatarImageID, StandIn.isStandIn(id) { sent.avatarImageID = nil }
+    return sent
   }
 }
 
@@ -546,6 +583,9 @@ extension UnsentChange {
     /// The answer of an invite: the invitation, by the server's ID.
     case invitation(Versioned<Invitation>)
 
+    /// The answer of an edit of a profile: the user as the server has it now.
+    case user(Versioned<User>)
+
     /// No answer to keep: an unclaim, a delete, or an answer that the app couldn't read. The next pull brings the
     /// row.
     case none
@@ -568,7 +608,7 @@ extension UnsentChange {
       case .item(let item): item.resource.id
       case .createdList(let list): list.resource.id
       case .invitation(let invitation): invitation.resource.id
-      case .gift, .list, .storeLink, .none: nil
+      case .gift, .list, .storeLink, .user, .none: nil
       }
     }
   }
@@ -668,6 +708,7 @@ struct UnsentChangeRow: Codable, Sendable, FetchableRecord, MutablePersistableRe
     case createList
     case createInvitation
     case withdrawInvitation
+    case editUser
   }
 
   mutating func didInsert(_ inserted: InsertionSuccess) {
@@ -933,6 +974,7 @@ extension LocalDatabase {
         }
       case .withdrawInvitation(let withdrawn):
         _ = try InvitationRow.deleteOne(database, key: withdrawn.invitationID)
+      case .editUser: if case .user(let user) = answer { try UserRow(user).save(database) }
       default: break
       }
       if let serverID = answer.createdID {
@@ -1372,7 +1414,7 @@ extension LocalDatabase {
       case .acknowledge(_, let flag): rows[index] = gift.answering(flag, now: now)
       case .editList, .deleteList, .acceptInvitation, .declineInvitation, .uploadImage, .createItem, .editItem,
         .deleteItem, .editStoreLink, .deleteStoreLink, .moveItem, .reorderItem, .createList, .createInvitation,
-        .withdrawInvitation:
+        .withdrawInvitation, .editUser:
         continue
       case .setOccasion(_, let occasion):
         picked = true
@@ -1445,6 +1487,8 @@ extension UnsentChange.Action {
       invitation.id
     case .withdrawInvitation(let withdrawn):
       withdrawn.invitationID
+    case .editUser(let edit):
+      edit.userID
     }
   }
 
@@ -1454,7 +1498,7 @@ extension UnsentChange.Action {
     switch self {
     case .editList, .deleteList, .acceptInvitation, .declineInvitation, .uploadImage, .createItem, .editItem,
       .deleteItem, .editStoreLink, .deleteStoreLink, .moveItem, .reorderItem, .createList, .createInvitation,
-      .withdrawInvitation:
+      .withdrawInvitation, .editUser:
       false
     default: true
     }
@@ -1480,7 +1524,7 @@ extension UnsentChange.Action {
     case .setOccasion(_, let occasion): GiftChanges(occasionID: occasion.id)
     case .unclaim, .acknowledge, .editList, .deleteList, .acceptInvitation, .declineInvitation, .uploadImage,
       .createItem, .editItem, .deleteItem, .editStoreLink, .deleteStoreLink, .moveItem, .reorderItem, .createList,
-      .createInvitation, .withdrawInvitation:
+      .createInvitation, .withdrawInvitation, .editUser:
       GiftChanges()
     }
   }
@@ -1509,6 +1553,7 @@ extension UnsentChange.Action {
     case .createList: .createList
     case .createInvitation: .createInvitation
     case .withdrawInvitation: .withdrawInvitation
+    case .editUser: .editUser
     }
   }
 
@@ -1539,6 +1584,7 @@ extension UnsentChange.Action {
       case .createList(let list): try JSONEncoder().encode(ListCreationPatch(list))
       case .createInvitation(let invitation): try JSONEncoder().encode(InvitationCreationPatch(invitation))
       case .withdrawInvitation(let withdrawn): try JSONEncoder().encode(WithdrawalPatch(withdrawn))
+      case .editUser(let edit): try JSONEncoder().encode(UserEditPatch(edit))
       default: try JSONEncoder().encode(giftChanges)
       }
     return String(decoding: data, as: UTF8.self)
@@ -1623,6 +1669,12 @@ extension UnsentChange.Action {
       guard let patch = try? JSONDecoder().decode(WithdrawalPatch.self, from: Data(patch.utf8)) else { return nil }
       self = .withdrawInvitation(WithdrawnInvitation(invitationID: targetID, userName: patch.userName))
       return
+    case .editUser:
+      guard let patch = try? JSONDecoder().decode(UserEditPatch.self, from: Data(patch.utf8)),
+        !patch.changes.isEmpty
+      else { return nil }
+      self = .editUser(patch.edit(targetID))
+      return
     case .markBought, .setFromLabel, .setNote, .lowerQuantity:
       break
     }
@@ -1642,7 +1694,7 @@ extension UnsentChange.Action {
       self = .lowerQuantity(giftID: targetID, quantity: quantity)
     case .unclaim, .acknowledge, .setOccasion, .editList, .deleteList, .acceptInvitation, .declineInvitation,
       .uploadImage, .createItem, .editItem, .deleteItem, .editStoreLink, .deleteStoreLink, .moveItem, .reorderItem,
-      .createList, .createInvitation, .withdrawInvitation:
+      .createList, .createInvitation, .withdrawInvitation, .editUser:
       return nil
     }
   }
@@ -1989,6 +2041,103 @@ extension LateRefusalRow {
       id: nil, kind: change.action.kind, targetID: change.action.targetID, patch: try change.action.patch(),
       title: change.title, route: refusal.route.rawValue, status: refusal.status, code: refusal.code.text,
       detail: refusal.detail)
+  }
+}
+
+/// An edit of a profile, as the journal keeps it: the patch that it sends, and the user's name and whether they are
+/// the session's own, for a refusal. The patch is the body's own JSON, so the journal can put the server's ID of an
+/// upload in the place of its stand-in.
+private struct UserEditPatch: Codable {
+  let userName: String
+  let isOwn: Bool
+  let changes: UserChanges
+
+  enum CodingKeys: String, CodingKey {
+    case userName = "user_name"
+    case isOwn = "is_own"
+    case changes
+  }
+
+  init(_ edit: UserEdit) {
+    userName = edit.userName
+    isOwn = edit.isOwn
+    changes = edit.changes
+  }
+
+  func edit(_ userID: String) -> UserEdit {
+    UserEdit(userID: userID, userName: userName, isOwn: isOwn, changes: changes)
+  }
+}
+
+extension LocalDatabase {
+  /// The users, with each edit of a profile that waits shown over its row, in the journal's order, so that the
+  /// edit shows at once in every window: on Home, on the user's page, in Settings and on the profile screen.
+  ///
+  /// A new avatar whose upload waits shows by the bytes that the session kept in its image cache under the
+  /// stand-in's own address (`StandIn.avatar(_:)`). After the upload's answer, the edit names the server's ID, and
+  /// the avatar shows by the same bytes until the edit's own answer gives the server's address. An avatar whose
+  /// upload the server refused shows as it was.
+  static func applying(_ changes: [UnsentChange], to users: [UserRow], standIns: [String: String]) -> [UserRow] {
+    let edits = changes.compactMap { change -> UserEdit? in
+      if case .editUser(let edit) = change.action { edit } else { nil }
+    }
+    guard !edits.isEmpty else { return users }
+    let uploads = Set(
+      changes.compactMap { change -> String? in
+        if case .uploadImage(let id) = change.action { id } else { nil }
+      })
+    var rows = users
+    for edit in edits {
+      guard let index = rows.firstIndex(where: { $0.id == edit.userID }) else { continue }
+      rows[index] = rows[index].with(edit.changes, uploads: uploads, standIns: standIns)
+    }
+    return rows
+  }
+}
+
+extension StandIn {
+  /// The image that an avatar whose upload waits shows: its stand-in ID, and an address of its own that is never
+  /// the instance's, so the image cache never asks the instance for it. The session keeps the photo's bytes in the
+  /// cache under it as the change is made.
+  static func avatar(_ id: String) -> ImageSummary {
+    ImageSummary(id: id, url: "stand-in:\(id)", width: 0, height: 0)
+  }
+}
+
+extension UserRow {
+  /// The user with a profile's edit shown over the row. A cleared last name or good to know is none. `uploads` are
+  /// the stand-in IDs of the uploads that wait.
+  fileprivate func with(_ changes: UserChanges, uploads: Set<String>, standIns: [String: String]) -> UserRow {
+    var avatar = self.avatar
+    switch changes.avatarImageID {
+    case .none: break
+    case .some(.none): avatar = nil
+    case .some(.some(let id)):
+      if StandIn.isStandIn(id) {
+        // An upload that the server refused has left the journal, and the edit names its stand-in still: the avatar
+        // stays as it was.
+        if uploads.contains(id) { avatar = StandIn.avatar(id) }
+      } else if id != avatar?.id, let standIn = standIns.first(where: { $0.value == id })?.key {
+        avatar = ImageSummary(id: id, url: StandIn.avatar(standIn).url, width: 0, height: 0)
+      }
+    }
+    guard let record else {
+      return UserRow(id: id, name: changes.name ?? name, avatar: avatar, record: nil, version: version)
+    }
+    let lastName = changes.lastName.map { $0?.isEmpty == true ? nil : $0 } ?? record.lastName
+    let goodToKnow = changes.goodToKnow.map { $0?.isEmpty == true ? nil : $0 } ?? record.goodToKnow
+    return UserRow(
+      id: id, name: changes.name ?? name, avatar: avatar,
+      record: Record(
+        lastName: lastName, birthday: changes.birthday ?? record.birthday, goodToKnow: goodToKnow,
+        isAdmin: record.isAdmin, parentIDs: record.parentIDs, childIDs: record.childIDs,
+        primaryListID: record.primaryListID, timezone: record.timezone, profileConfirmedAt: record.profileConfirmedAt,
+        deactivatedAt: record.deactivatedAt, createdAt: record.createdAt, canEdit: record.canEdit,
+        canEditParents: record.canEditParents, canMakeLoginLink: record.canMakeLoginLink,
+        canManageSessions: record.canManageSessions, canDeactivate: record.canDeactivate,
+        canReactivate: record.canReactivate, canConfirmProfile: record.canConfirmProfile,
+        canAddOccasion: record.canAddOccasion, canCreateList: record.canCreateList),
+      version: version)
   }
 }
 

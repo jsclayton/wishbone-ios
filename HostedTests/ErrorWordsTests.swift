@@ -13,6 +13,16 @@ struct ErrorWordsTests {
     ErrorWords.words(for: APIError.Refusal(route: .updateMe, status: status, code: ErrorCode(code), detail: detail))
   }
 
+  @Test("user_deactivated gives the table's words with the person's name, and the server's detail without one")
+  func userDeactivated() {
+    let refusal = APIError.Refusal(
+      route: .updateUser, status: 403, code: .userDeactivated, detail: "The server's own words.")
+    #expect(
+      ErrorWords.words(for: refusal, person: "Emma")
+        == "Only the admin can reactivate Emma. Until then, you can't change anything for Emma.")
+    #expect(ErrorWords.words(for: refusal) == "The server's own words.")
+  }
+
   @Test("A code in the table gives the app's words, one that is not gives the server's detail, and success none")
   func lookup() {
     // Each code in the table so far.

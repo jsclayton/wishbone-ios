@@ -28,6 +28,7 @@ struct SettingsSheet: View {
         ForEach(sections, id: \.self) { section in
           switch section {
           case .signedIn: signedIn
+          case .yourProfile: yourProfile
           case .signInAndDevices: signInAndDevices
           case .reminders: reminders
           case .shareDiagnostics: shareDiagnostics
@@ -74,6 +75,17 @@ struct SettingsSheet: View {
         bundle: #bundle
       )
       .foregroundStyle(Color.primary)
+    }
+  }
+
+  /// Your profile: the user's own profile screen, pushed inside the sheet.
+  private var yourProfile: some View {
+    Section {
+      NavigationLink {
+        OwnProfileScreen(session: session)
+      } label: {
+        Text("Your profile", bundle: #bundle)
+      }
     }
   }
 

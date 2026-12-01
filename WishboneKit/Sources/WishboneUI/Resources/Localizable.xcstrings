@@ -235,6 +235,9 @@
     "%@'s list. You can edit it, but it isn't yours." : {
       "comment" : "The New list form, for a child: the child is the list's recipient, and the user is not"
     },
+    "%@'s profile" : {
+
+    },
     "%@, %@" : {
       "comment" : "A list's row, as VoiceOver reads it: the list's name, then how many items it has",
       "localizations" : {
@@ -465,6 +468,9 @@
     "Birthday" : {
 
     },
+    "Birthday · %@" : {
+
+    },
     "Birthday: %@" : {
 
     },
@@ -598,11 +604,25 @@
     "Edit" : {
 
     },
+    "Edit %@'s profile" : {
+
+    },
     "Edit item" : {
 
     },
     "Edit list" : {
 
+    },
+    "Editing %@'s profile: %@" : {
+      "comment" : "A late refusal of an edit of another user's profile: the user's name, then why the change wasn't saved",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editing %1$@'s profile: %2$@"
+          }
+        }
+      }
     },
     "Editing %@: %@" : {
       "comment" : "A late refusal of Edit list or Edit item: the list's name or the item's title, then why the change wasn't saved",
@@ -615,6 +635,12 @@
         }
       }
     },
+    "Editing your profile: %@" : {
+      "comment" : "A late refusal of an edit of the user's own profile: why the change wasn't saved"
+    },
+    "Enter a name." : {
+
+    },
     "Enter a store's address, such as example.com." : {
 
     },
@@ -622,6 +648,12 @@
 
     },
     "Everyone" : {
+
+    },
+    "Everyone who can see %@ sees this." : {
+
+    },
+    "Everyone who can see you sees this." : {
 
     },
     "Fill it in myself" : {
@@ -1255,6 +1287,9 @@
     "Signing in…" : {
 
     },
+    "Sizes, favorite colors, allergies, or anything givers need" : {
+
+    },
     "Some changes couldn't be saved" : {
 
     },
@@ -1509,6 +1544,9 @@
     "Wishbone uses these open source packages." : {
 
     },
+    "With a year, your family sees the age %@ is turning." : {
+
+    },
     "With a year, your family sees the age you're turning." : {
 
     },
@@ -1690,6 +1728,9 @@
           }
         }
       }
+    },
+    "Your profile" : {
+
     },
     "example.com, or paste a link" : {
 

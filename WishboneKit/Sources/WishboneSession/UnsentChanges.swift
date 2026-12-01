@@ -140,7 +140,7 @@ extension SessionModel {
   /// Sends one unsent change, and gives the server's answer. An unclaim, a delete, a decline and a withdraw have
   /// none, and an invite's is the invitation, or none when the user was invited or on the list already. An
   /// upload's answer is the image, a create's is the item, and a create of a list the list, each by the server's ID. An item's edit, a move and a
-  /// reorder have the item as their answer, and a store link's price edit the link.
+  /// reorder have the item as their answer, a store link's price edit the link, and an edit of a profile the user.
   ///
   /// An unclaim of a gift that is gone (a 404) is done: it was unclaimed, merged, or restored from elsewhere, and the
   /// giver no longer has it, which is what they asked for. So the gift leaves the copy, and nothing is said.
@@ -213,6 +213,11 @@ extension SessionModel {
     case .withdrawInvitation(let withdrawn):
       try await client.withdrawInvitation(withdrawn.invitationID, key: change.key)
       return .none
+    case .editUser(let edit):
+      // An edit of only an avatar whose upload the server refused has nothing left to send.
+      let sent = edit.sent
+      guard !sent.isEmpty else { return .none }
+      return .user(try await client.updateUser(edit.userID, sent, key: change.key))
     }
   }
 

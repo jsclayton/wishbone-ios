@@ -25,6 +25,9 @@ public enum LateRefusalWords {
       case (.userDeactivated, .createList(let list)): ErrorWords.deactivated(list.recipientName)
       // An invite of a user whom the admin deactivated meanwhile names the user.
       case (.userDeactivated, .createInvitation(let invitation)): ErrorWords.deactivated(invitation.userName)
+      // An edit of the profile of a user whom the admin deactivated meanwhile names the user.
+      case (_, .editUser(let edit)):
+        ErrorWords.words(for: refusal.refusal, person: edit.userName) ?? ErrorWords.fault
       // An item filled in by hand keeps the link that the user gave as its store link.
       case (.storeBlocked, .createItem(let item)) where !item.storeLinks.isEmpty:
         ErrorWords.blocked(item.storeLinks[0].store)
@@ -116,6 +119,15 @@ public enum LateRefusalWords {
       return String(
         localized: "The change to \(refusal.title): \(reason)", bundle: #bundle,
         comment: "A late refusal of OK on a gift's flag: the item's title, then why the change wasn't saved")
+    case .editUser(let edit) where edit.isOwn:
+      return String(
+        localized: "Editing your profile: \(reason)", bundle: #bundle,
+        comment: "A late refusal of an edit of the user's own profile: why the change wasn't saved")
+    case .editUser(let edit):
+      return String(
+        localized: "Editing \(edit.userName)'s profile: \(reason)", bundle: #bundle,
+        comment:
+          "A late refusal of an edit of another user's profile: the user's name, then why the change wasn't saved")
     }
   }
 }
