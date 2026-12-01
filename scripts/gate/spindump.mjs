@@ -4,8 +4,9 @@
 // app ("Requested by testmanagerd - XCTest Diagnostics"), and the result bundle has it as the failed test's
 // attachment `Spindump_<n>_<id>.txt`. It samples every process of the runner for about 5 seconds, each 10 ms. When
 // the runner's VM gets no CPU, no process has a sample: the spindump has a `<…ms gap with no samples>` line, or a
-// `Duration Sampled` shorter than its `Duration`. See "XCTest's UI query times out while the runner stalls" in
-// docs/development.md.
+// `Duration Sampled` shorter than its `Duration`. A hang of the app can leave a spindump short of its `Duration`
+// too (the add item journey's, by 2.01 s), so time with no samples alone doesn't mark a stall: the checks of the
+// app's main thread do. See "XCTest's UI query times out while the runner stalls" in docs/development.md.
 //
 // The spindump's header names the process that it is of, then each process has a block, `Process: <name> [<pid>]`,
 // with a block for each of its threads. A thread's samples are a tree of frames, one line each: its indent, the
@@ -17,8 +18,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 /**
- * The least time with no samples that counts as a stall. The runner's stalls had 2,171 ms, 2.28 s and 2,307 ms
- * missing. Under load, a spindump on CI has gaps of about 100 ms.
+ * The least time with no samples that a stall leaves. The runner's stalls had 2,171 ms, 2.28 s and 2,307 ms
+ * missing. Under load, a spindump on CI has gaps of about 100 ms. It is needed, not enough: the add item journey's
+ * hang had 2.01 s missing at the end of its spindump, so only the main thread's checks tell a stall from a hang.
  */
 export const stallGapMs = 1_000;
 
@@ -37,8 +39,14 @@ export const idleMainShare = 0.9;
 /** A frame of XCTest's own query of the app's accessibility, which runs on the app's main thread. */
 const queryFrame = /XCTElementQuery|XCTPerformOnMainRunLoop/;
 
-/** The frame in which a thread waits for a message: its run loop has no work. */
+/**
+ * The frame in which a thread waits for a message. Under the run loop's frames, the run loop has no work. Under one
+ * of the app's own frames, the app waits for a synchronous call, such as to XPC or the Keychain, and is blocked.
+ */
 const waitFrame = /^mach_msg2_trap\b/;
+
+/** The binary of a frame such as `writev + 8 (libsystem_kernel.dylib + 17916)`, or null for `???`. */
+const imageOf = (frame) => frame.match(/\((\S+) \+ \d+\)$/)?.[1] ?? null;
 
 /** The seconds in a header line such as `Duration:         4.99s`, or null. */
 function seconds(text, label) {
@@ -49,9 +57,17 @@ function seconds(text, label) {
 /**
  * Reads the main thread of a process block: `{ samples, cpuS, querySamples, waitSamples }`, or null when the block
  * has none. `querySamples` are the samples in XCTest's query, and `waitSamples` those whose last frame outside the
- * kernel waits for a message, outside the query.
+ * kernel waits for a message, outside the query, with none of the app's own code above the run loop.
+ *
+ * The app's binary is `<name>` or, in a Debug build, `<name>.debug.dylib`, where `<name>` is the process's. Every
+ * stack starts in the app's binary (its `main`), then goes into the system's run loop. A frame of the app's below
+ * that is the app's own code: a wait under it is the app blocked in a call, not idle.
  */
-function readMainThread(block) {
+function readMainThread(block, name) {
+  const own = (frame) => {
+    const image = imageOf(frame);
+    return image === name || image === `${name}.debug.dylib`;
+  };
   const lines = block.split('\n');
   const start = lines.findIndex((line) => /^ {2}Thread .*DispatchQueue "com\.apple\.main-thread"/.test(line));
   if (start === -1) return null;
@@ -69,9 +85,16 @@ function readMainThread(block) {
   let querySamples = 0;
   let waitSamples = 0;
   let inQuery = null;
+  // Where each frame on the path down to a node is: 0 above the app's `main`, 1 in it, 2 in the system's frames
+  // below it, and 3 in the app's own code below those.
+  const path = [];
+  const step = { 0: [0, 1], 1: [2, 1], 2: [2, 3], 3: [3, 3] };
   for (const [index, node] of nodes.entries()) {
     if (inQuery !== null && node.indent > inQuery) continue;
     inQuery = null;
+    while (path.length > 0 && path.at(-1).indent >= node.indent) path.pop();
+    const where = step[path.at(-1)?.where ?? 0][own(node.frame) ? 1 : 0];
+    path.push({ indent: node.indent, where });
     if (queryFrame.test(node.frame)) {
       querySamples += node.count;
       inQuery = node.indent;
@@ -79,7 +102,7 @@ function readMainThread(block) {
     }
     const next = nodes[index + 1];
     const last = next === undefined || next.indent <= node.indent;
-    if (last && waitFrame.test(node.frame)) waitSamples += node.count;
+    if (last && waitFrame.test(node.frame) && where !== 3) waitSamples += node.count;
   }
   return { samples, cpuS, querySamples, waitSamples };
 }
@@ -103,7 +126,8 @@ export function readSpindump(text) {
   const missingMs = Math.max(largestGapMs, sampledS === null ? 0 : Math.round((durationS - sampledS) * 1000));
   const blocks = text.split(/^(?=Process:)/m);
   const block = blocks.find((one) => pid !== null && new RegExp(`^Process:\\s+.+ \\[${pid}\\]`).test(one));
-  return { identifier, pid, durationS, sampledS, largestGapMs, missingMs, main: block === undefined ? null : readMainThread(block) };
+  const name = block?.match(/^Process:\s+(.+?) \[\d+\]/)?.[1];
+  return { identifier, pid, durationS, sampledS, largestGapMs, missingMs, main: block === undefined ? null : readMainThread(block, name) };
 }
 
 /** A time in milliseconds as seconds, for a line: `2.31 s`. */

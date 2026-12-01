@@ -132,3 +132,25 @@ export const busySpindump = [
   '                5    ??? [0x1c718d01c] 241-245',
   '',
 ].join('\n');
+
+/**
+ * The sign-in journey's spindump, with the main thread's 193 waits moved under the app's own code: the app is
+ * blocked in a synchronous call to the Keychain, which doesn't answer. It has the stall's gap and little CPU, as a
+ * stall has, but the app isn't idle. This one is made up, from the real one: no sighting has had it yet.
+ */
+export const blockedSpindump = stalledSpindump.replace(
+  [
+    '            193  ??? [0x1c01e4674] 61-253',
+    '              193  mach_msg + 20 (libsystem_kernel.dylib + 3804) [0x100e98edc] 61-253',
+    '                193  mach_msg2_trap + 8 (libsystem_kernel.dylib + 2908) [0x100e98b5c] 61-253',
+    '                 *193  ??? (kernel.release.vmapple + 232404) [0xfffffe0009ee4bd4] 61-253',
+  ].join('\n'),
+  [
+    '            193  ??? [0x1c01e4520] 61-253',
+    '              193  SessionModel.restore() + 212 (Wishbone.debug.dylib + 3439312) [0x103e8a1d0] 61-253',
+    '                193  SecItemCopyMatching + 300 (Security + 412300) [0x1c9a0b0cc] 61-253',
+    '                  193  mach_msg + 20 (libsystem_kernel.dylib + 3804) [0x100e98edc] 61-253',
+    '                    193  mach_msg2_trap + 8 (libsystem_kernel.dylib + 2908) [0x100e98b5c] 61-253',
+    '                     *193  ??? (kernel.release.vmapple + 232404) [0xfffffe0009ee4bd4] 61-253',
+  ].join('\n'),
+);

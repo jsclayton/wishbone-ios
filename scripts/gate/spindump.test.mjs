@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { busySpindump, stalledSpindump } from './spindump-fixture.mjs';
+import { blockedSpindump, busySpindump, stalledSpindump } from './spindump-fixture.mjs';
 import { idleMainCpuS, idleMainShare, readSpindump, stallGapMs, stallIn } from './spindump.mjs';
 
 const app = 'com.codemonkeylabs.wishbone';
@@ -90,4 +90,34 @@ test("a spindump of another process, or with no main thread of the app's, is not
 test('a gap in seconds counts as one in milliseconds', () => {
   const read = readSpindump(stalledSpindump.replaceAll('<2307ms gap', '<2.5s gap'));
   assert.equal(read.largestGapMs, 2500);
+});
+
+test("a wait under the app's own code is the app blocked in a call, not idle, even with the stall's gap and little CPU", () => {
+  const read = readSpindump(blockedSpindump);
+  assert.notEqual(read, null);
+  assert.equal(read.missingMs, 2307);
+  assert.equal(read.main.cpuS, 0.048);
+  // Only the 3 waits under the run loop count. The 193 under SessionModel.restore() don't.
+  assert.deepEqual(read.main, { samples: 254, cpuS: 0.048, querySamples: 52, waitSamples: 3 });
+  const { stalled, what } = stallIn(read, app);
+  assert.equal(stalled, false);
+  assert.match(what, /: the app was at work, with less than 90% of its samples there$/);
+});
+
+test("the app's own frames are known by the process's name, in a Debug build and in a Release one", () => {
+  // A Release build has the app's code in its executable, `Wishbone`, and not in `Wishbone.debug.dylib`.
+  const release = blockedSpindump.replace('(Wishbone.debug.dylib + 3439312)', '(Wishbone + 3439312)');
+  assert.equal(readSpindump(release).main.waitSamples, 3);
+  // Another binary with the app's name in it is not the app's.
+  const other = blockedSpindump.replace('(Wishbone.debug.dylib + 3439312)', '(WishboneKit.framework + 3439312)');
+  assert.equal(readSpindump(other).main.waitSamples, 196);
+  // The app's `main`, above the run loop, is the app's too, and every stack starts there: it doesn't make a wait busy.
+  assert.equal(readSpindump(stalledSpindump).main.waitSamples, 196);
+});
+
+test("a main thread whose header has no readable sample count is not the stall", () => {
+  const unread = stalledSpindump.replace('254 samples (1-254)    priority 47', 'priority 47');
+  const read = readSpindump(unread);
+  assert.equal(read.main.samples, 0);
+  assert.deepEqual(stallIn(read, app), { stalled: false, what: "the spindump has no main thread of the app's" });
 });

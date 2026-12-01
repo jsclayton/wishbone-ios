@@ -771,6 +771,12 @@ test("a UI query's time-out beside a failure of any other kind is not the query 
 test("the query stall flake's message is XCTest's time-out of a query, not another of its failures", () => {
   assert.doesNotMatch('Failed to get matching snapshots: Error getting main window kAXErrorServerNotFound', queryStallFlake.message);
   assert.doesNotMatch('Failed to get screenshot: Timed out while requesting screenshot.', queryStallFlake.message);
+  // The message is the whole failure, or follows the place that XCTest gives: nothing before it but that, and nothing after.
+  assert.match(queryTimedOut, queryStallFlake.message);
+  assert.match(`SignInJourney.swift:57: ${queryTimedOut}`, queryStallFlake.message);
+  assert.doesNotMatch(`${queryTimedOut} Then the app crashed.`, queryStallFlake.message);
+  assert.doesNotMatch(`The journey's own wait: ${queryTimedOut}`.replace(': Failed', ' Failed'), queryStallFlake.message);
+  assert.doesNotMatch(`Not the flake. ${queryTimedOut}`, queryStallFlake.message);
 });
 
 test('journeys that fail with the query stall flake run again once, keep the first run, and name the journey, the gap and the CPU', async () => {
