@@ -4,7 +4,8 @@ import Synchronization
 
 /// A stand-in for an instance with nothing in it: a small HTTP server on the loopback that answers as the API does
 /// for the version check and the versions, and counts the requests for the versions. Any other request gets a 404,
-/// and so do the versions while it refuses them. It can also hold the signed-in user, and only that user.
+/// and so do the versions while it refuses them. It can also hold the signed-in user, and only that user. A search
+/// of typed words gets what the server gives for them: the words as the title, and nothing read.
 ///
 /// The hosted test bundle can't link `TestSupport`, so this is its own.
 nonisolated final class StandInInstance: Sendable {
@@ -95,13 +96,16 @@ nonisolated final class StandInInstance: Sendable {
     read(connection, Data())
   }
 
-  /// Reads the request's head, and answers it. No request of these routes has a body.
+  /// Reads the request's head and its body, and answers it. Only a search has a body, which is read to its end and
+  /// not looked at.
   private func read(_ connection: NWConnection, _ received: Data) {
     connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [weak self] data, _, isComplete, error in
       guard let self else { return }
       var received = received
       if let data { received.append(data) }
-      if let end = received.firstRange(of: Data("\r\n\r\n".utf8)) {
+      if let end = received.firstRange(of: Data("\r\n\r\n".utf8)),
+        received.count - end.upperBound >= Self.bodyLength(of: received[..<end.lowerBound])
+      {
         let head = String(decoding: received[..<end.lowerBound], as: UTF8.self)
         connection.send(content: answer(to: head), completion: .contentProcessed { _ in connection.cancel() })
       } else if isComplete || error != nil {
@@ -110,6 +114,13 @@ nonisolated final class StandInInstance: Sendable {
         read(connection, received)
       }
     }
+  }
+
+  /// The body's length that the head names, or 0.
+  private static func bodyLength(of head: Data) -> Int {
+    String(decoding: head, as: UTF8.self).split(separator: "\r\n")
+      .first { $0.lowercased().hasPrefix("content-length:") }
+      .flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
   }
 
   /// The answer to a request, by its head.
@@ -129,6 +140,9 @@ nonisolated final class StandInInstance: Sendable {
       let entries = user == nil ? "" : #"{"kind":"user","id":"7","version":"u1"}"#
       return Self.answer(
         "200 OK", type: "application/json", headers: #"ETag: "v1""#, body: #"{"data":[\#(entries)]}"#)
+    case "/api/v2/search":
+      // Typed words, as the server reads them: never. The stand-in gives every search the title "Socks".
+      return Self.answer("200 OK", type: "application/json", body: Self.searchedWords)
     case "/api/v2/users/7":
       guard let user else { return Self.notFound }
       return Self.answer("200 OK", type: "application/json", headers: #"ETag: "u1""#, body: user)
@@ -136,6 +150,12 @@ nonisolated final class StandInInstance: Sendable {
       return Self.notFound
     }
   }
+
+  /// The answer of `POST /search` for the typed words "Socks".
+  private static let searchedWords = #"""
+    {"results":[{"title":"Socks","notes":null,"notes_cut":false,"price_minor":null,"top_price_minor":null,\#
+    "currency":null,"store_links":[],"image_urls":[],"options":[],"found":false}]}
+    """#
 
   /// The API's own 404.
   private static let notFound = answer(

@@ -140,17 +140,26 @@ final class FrameWindow {
     /// The device of the session, which Settings reads. Nil for a test that opens no Settings.
     let device: Device?
 
+    /// The window's forms, as the app gives each window its own.
+    let forms: UnsavedForms
+
     var body: some View {
-      if let device {
-        TabFrame(session: session, place: $owner.place).environment(device)
-      } else {
-        TabFrame(session: session, place: $owner.place)
+      Group {
+        if let device {
+          TabFrame(session: session, place: $owner.place).environment(device)
+        } else {
+          TabFrame(session: session, place: $owner.place)
+        }
       }
+      .environment(forms)
     }
   }
 
   private let owner = Owner()
   let window: UIWindow
+
+  /// The forms of the window that hold typed changes: the window asks before it closes while one does.
+  let forms = UnsavedForms()
 
   var place: WindowPlace {
     get { owner.place }
@@ -160,7 +169,7 @@ final class FrameWindow {
   init(session: SessionModel, device: Device? = nil) throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     window = UIWindow(windowScene: scene)
-    let root = UIHostingController(rootView: Root(owner: owner, session: session, device: device))
+    let root = UIHostingController(rootView: Root(owner: owner, session: session, device: device, forms: forms))
     // The frame is as a narrow window has it, on any device: a tab bar at the bottom.
     root.traitOverrides.horizontalSizeClass = .compact
     window.rootViewController = root
