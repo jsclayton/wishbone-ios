@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { callLimitMs, deleteRuntimes, forceUnmounts, goneLimitMs, iOSPlatform, localTime, pollMs, runtimesToDelete, unmountLines } from './runtimes.mjs';
+import { callLimitMs, deadlineMs, deleteRuntimes, forceUnmounts, goneLimitMs, iOSPlatform, localTime, pollMs, recordDeletion, runtimesToDelete, unmountLines } from './runtimes.mjs';
 
 /** A registration as `simctl runtime list --json` gives it. */
 const registration = (identifier, platform, runtimeIdentifier, build, kind = 'Patchable Cryptex Disk Image', state = 'Ready') => ({
@@ -29,6 +29,16 @@ test('every runtime but the iOS ones is deleted, the duplicate disk image too', 
   assert.equal(picked[1].name, 'com.apple.CoreSimulator.SimRuntime.tvOS-27-0 24J360 (Disk Image, Unusable)');
   assert.deepEqual(runtimesToDelete(listOf(iOS)), []);
   assert.deepEqual(runtimesToDelete(undefined), []);
+});
+
+test('a runtime that doesn\'t say its platform is kept', () => {
+  const { platformIdentifier, ...noPlatform } = registration('NO-PLATFORM', undefined, 'com.apple.CoreSimulator.SimRuntime.iOS-27-1', '24B5');
+  assert.equal(platformIdentifier, undefined);
+  const emptyPlatform = registration('EMPTY-PLATFORM', '', 'com.apple.CoreSimulator.SimRuntime.iOS-27-0', '24A5');
+  assert.deepEqual(
+    runtimesToDelete(listOf(iOS, noPlatform, emptyPlatform, watchOS)).map(({ identifier }) => identifier),
+    ['WATCHOS'],
+  );
 });
 
 /** A stand-in for `simctl`: it answers the list from `runtimes`, and a delete takes the runtime out of it after `lag` lists. */
@@ -120,6 +130,55 @@ test("a list that fails isn't ok, and deletes nothing", async () => {
   assert.deepEqual(result.deleted, []);
 });
 
+test('it stops at its deadline, and no call runs past it', async () => {
+  // Each call hangs to its limit, as every `simctl` call can on a CI runner, and fails then.
+  const time = clock();
+  const calls = [];
+  const hanging = async (args, limitMs) => {
+    calls.push({ args, at: time.now(), limitMs });
+    if (args[1] === 'list') return JSON.stringify(listOf(iOS, tvOSCryptex, tvOSImage, watchOS, registration('XROS', 'com.apple.platform.xrsimulator', 'com.apple.CoreSimulator.SimRuntime.xrOS-27-0', '24N5')));
+    await time.sleep(limitMs);
+    throw Object.assign(new Error("didn't return within its limit"), { timedOut: true });
+  };
+  const result = await deleteRuntimes({ simctl: hanging, ...time });
+  assert.equal(result.ok, false);
+  assert.ok(time.now() <= deadlineMs, `it ended at ${time.now()} ms, by its deadline`);
+  assert.ok(calls.every(({ at, limitMs }) => limitMs > 0 && at + limitMs <= deadlineMs), "no call's limit runs past the deadline");
+  // The first list, then deletes and their lists again, until the deadline: no list after the delete it cut short.
+  assert.equal(calls.at(-1).args[1], 'delete');
+  assert.ok(result.lines.some((line) => /^ {2}Stopped at the deadline of 3m00s, with \d+ runtimes not tried: /.test(line)));
+  assert.match(result.lines[0], /^✗ /);
+});
+
+test('the wait for the deleted runtimes ends at the deadline too', async () => {
+  const time = clock();
+  const { simctl } = fakeSimctl([iOS, tvOSCryptex], { lag: Infinity });
+  const result = await deleteRuntimes({ simctl, ...time, deadline: 30_000 });
+  assert.equal(result.ok, false);
+  assert.ok(time.now() <= 30_000, `it ended at ${time.now()} ms`);
+  assert.ok(result.lines.some((line) => line.includes('when the deadline of 30s went')));
+});
+
+test("the deletion's record is written when it ended well, and a failure to write it is only a warning", () => {
+  const written = [];
+  const at = new Date('2026-12-01T10:08:51.000Z');
+  assert.deepEqual(recordDeletion({ ok: true }, { file: '/run/runtimes.json', write: (file, text) => written.push([file, text]), now: () => at }), []);
+  assert.deepEqual(written, [['/run/runtimes.json', '{"settledAt":"2026-12-01T10:08:51.000Z"}\n']]);
+
+  const failed = recordDeletion({ ok: true }, {
+    file: '/run/runtimes.json',
+    write: () => {
+      throw new Error('EACCES: permission denied');
+    },
+  });
+  assert.deepEqual(failed, ["::warning::Couldn't write the deletion's record (/run/runtimes.json): EACCES: permission denied. The gate runs as before."]);
+
+  let wrote = false;
+  const notOk = recordDeletion({ ok: false }, { write: () => (wrote = true) });
+  assert.equal(wrote, false);
+  assert.match(notOk[0], /^::warning::The runner's other simulator runtimes weren't all deleted/);
+});
+
 // The lines as `log show --style compact --info` gives them, from the sighting's simdiskimaged.log (run 46064638346).
 const log = [
   '2026-11-27 20:44:05.138 I  simdiskimaged[412:1a2b] Unmounting /Library/Developer/CoreSimulator/Volumes/watchOS_24R362, attempt=2, force=true',
@@ -164,4 +223,6 @@ test('each journeys job in CI deletes the other runtimes before its boot, and re
   assert.ok(runtimes >= 0 && runtimes < boot, 'the runtimes go before the boot');
   assert.ok(unmounts > gate, 'the force unmounts are read after the gate');
   assert.match(steps[unmounts], /\n\s+if: always\(\)\n/, 'they are read when the gate failed too');
+  // Neither step can fail the job or skip the gate: the deletion is a help, and the unmounts a diagnostic.
+  for (const step of [runtimes, unmounts]) assert.match(steps[step], /\n\s+continue-on-error: true\n/, `${steps[step].split('\n')[0]} can't fail the job`);
 });

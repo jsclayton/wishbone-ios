@@ -253,9 +253,10 @@ jobs:
       MISE_ENABLE_TOOLS: node,just
     if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
-    # The gate's steps of journeys-1 add up to 70 minutes. The rest is the
-    # job's own steps, the deletion of the runtimes with its limit of 5 among them.
-    timeout-minutes: 85
+    # The gate's steps of journeys-1 add up to 70 minutes, and the job's own
+    # steps with a limit to 7 (the runtimes' deletion 5, the force unmounts' read
+    # 2). The 10 on top are for the setup and the steps with no limit.
+    timeout-minutes: 87
     strategy:
       # Every shard runs to its end, so one run shows each shard's result, and
       # "Re-run failed jobs" runs only the shard that failed.
@@ -299,9 +300,12 @@ jobs:
       # flake "the gate's simulator shuts down during the journeys",
       # docs/development.md). With the duplicates gone, a scan has none to
       # unmount (run 46622243173: none after the step, about 1m10s a shard).
-      # A failed deletion is a warning: the gate runs as before.
+      # A failed deletion is a warning: the gate runs as before. The script
+      # stops itself after about 3 minutes, well inside the step's 5, and
+      # continue-on-error keeps a step that fails anyway from skipping the gate.
       - name: Delete the simulator runtimes that the gate doesn't use
         timeout-minutes: 5
+        continue-on-error: true
         run: node scripts/gate/runtimes.mjs
       # The simulator's first boot on a new runner takes minutes, and uses the
       # whole runner. It starts only when every download is done:
@@ -325,10 +329,12 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: node scripts/gate/main.mjs "--part=$SHARD"
       # simdiskimaged's force unmounts of runtime volumes, before the runtimes
-      # were deleted and after it, so a pass shows them too.
+      # were deleted and after it, so a pass shows them too. A diagnostic: it
+      # never turns a pass red.
       - name: Read the runtime volumes' force unmounts
         if: always()
         timeout-minutes: 2
+        continue-on-error: true
         run: node scripts/gate/runtimes.mjs --unmounts
       # The part's record, for the Gate result job, which adds the parts up.
       - if: always() && hashFiles('build/gate/part-*.json') != ''
