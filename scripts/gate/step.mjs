@@ -138,8 +138,9 @@ export function runStep({ command, limitMs, grow, logPath, cwd, env, signal, ech
     let grown = false;
     // The lines that `grow.when` reads, one buffer for each stream, until the limit has grown.
     const unread = new Map();
+    // A step that has passed its limit, or ended, doesn't grow it: a line that it writes as it stops is too late.
     const read = (stream, chunk) => {
-      if (grow === undefined || grown) return;
+      if (grow === undefined || grown || timedOut || settled) return;
       const lines = `${unread.get(stream) ?? ''}${chunk.toString('utf8')}`.split('\n');
       unread.set(stream, lines.pop());
       if (!lines.some((line) => grow.when(line))) return;
@@ -147,7 +148,6 @@ export function runStep({ command, limitMs, grow, logPath, cwd, env, signal, ech
       unread.clear();
       cancelLimit();
       limit = limitMs + grow.byMs;
-      if (timedOut || settled) return;
       cancelLimit = startLimit(Math.max(0, started + limit - Date.now()), onLimit);
     };
     const onAbort = () => {
