@@ -171,10 +171,14 @@ struct KeyboardShortcutsTests {
 
     // New list, from the Lists tab's toolbar. The sheet takes the keyboard as it opens.
     window.place.select(.lists)
-    await until { window.tabs?.selectedTab?.title == "Lists" && window.barItem("New list") != nil }
+    await until("the Lists tab with New list") {
+      window.tabs?.selectedTab?.title == "Lists" && window.barItem("New list") != nil
+    }
     try window.press(#require(window.barItem("New list")))
-    await until { window.keyboardTaker?.isFirstResponder == true }
+    await until("the sheet's keyboard taker to have the keyboard") { window.keyboardTaker?.isFirstResponder == true }
     let taker = try #require(window.keyboardTaker)
+    // With no typed changes, Escape closes the sheet by itself.
+    #expect(window.sheetClosesOnEscape)
 
     // A name typed in the sheet's field: the field has the keyboard.
     let field = try #require(window.textInput(holding: "", inSheet: true))
@@ -190,16 +194,22 @@ struct KeyboardShortcutsTests {
     field.type("days")
     #expect(field.currentText == "Holidays")
 
-    // Escape from the field, on the form with typed changes, asks first, and the sheet stays.
+    // Escape from the field, on the form with typed changes, asks first, and the sheet stays. While a sheet holds no
+    // typed changes, SwiftUI gives its presentation an Escape of its own, which closes it. It takes that away in an
+    // update after the one that holds the changes, and a person's next key comes after it. A test presses keys with no
+    // update between them, so it waits for that update first.
     let sheet = try #require(window.presented)
+    await until("the sheet to have no Escape of its own") { !window.sheetClosesOnEscape }
     try keys.press(UIKeyCommand.inputEscape, modifiers: [])
-    await until { (sheet.presentedViewController as? UIAlertController)?.title == "Discard your changes?" }
+    await until("the sheet's question") {
+      (sheet.presentedViewController as? UIAlertController)?.title == "Discard your changes?"
+    }
     #expect(window.presented === sheet)
     #expect(window.forms.closingQuestion?.title == "Discard your changes?")
 
     // A test can't tap Keep editing or Discard. The window takes the sheet and its question away, as a test can.
     window.window.rootViewController?.dismiss(animated: false)
-    await until { window.presented == nil }
+    await until("the sheet and its question to go") { window.presented == nil }
   }
 
   @Test("No shortcut does anything on the signed-out screen, a version block, or the profile gate")
@@ -363,6 +373,18 @@ extension FrameWindow {
   var keyboardTaker: UIView? {
     guard let presented else { return nil }
     return RootWindow.views(UIView.self, in: presented.view).first { "\(type(of: $0))" == "TakerView" }
+  }
+}
+
+extension FrameWindow {
+  /// Whether the window's sheet closes by itself on Escape: SwiftUI's presentation has a key command for Escape that
+  /// it performs. It has one while the sheet holds no typed changes.
+  var sheetClosesOnEscape: Bool {
+    guard let presented else { return false }
+    return (presented.keyCommands ?? []).contains { command in
+      guard command.input == UIKeyCommand.inputEscape, let action = command.action else { return false }
+      return presented.canPerformAction(action, withSender: command)
+    }
   }
 }
 

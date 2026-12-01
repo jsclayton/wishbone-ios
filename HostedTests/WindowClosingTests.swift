@@ -181,7 +181,7 @@ struct WindowClosingTests {
     let device = try signedInDevice(on: instance)
     let session = try #require(device.session)
     await session.syncNow()
-    await until { session.user != nil && !session.isSyncing }
+    await until("the first sync to end with the user") { session.user != nil && !session.isSyncing }
     return (instance, session)
   }
 
