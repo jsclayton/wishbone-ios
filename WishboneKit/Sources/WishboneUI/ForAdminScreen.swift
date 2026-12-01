@@ -6,7 +6,7 @@ import WishboneSession
 ///
 /// - **All users** has every user by name, with "Deactivated" beside a deactivated user, and a search field that
 ///   filters by name. A search that finds nobody says so. It is the way to reach a user in no group.
-/// - **All groups** has every group by name. A group's row opens nothing yet: the group's page comes later.
+/// - **All groups** has every group by name. A group's row pushes the group's page.
 /// - **Deactivated** has the deactivated users.
 ///
 /// A user's row pushes their page, and is one element: the name, then "Deactivated" when it applies. The lists
@@ -30,8 +30,10 @@ struct ForAdminScreen: View {
       switch page {
       case .allGroups:
         List(forAdmin?.allGroups ?? []) { group in
-          Text(group.name)
-            .fixedSize(horizontal: false, vertical: true)
+          NavigationLink(value: Page.group(id: group.id)) {
+            Text(group.name)
+              .fixedSize(horizontal: false, vertical: true)
+          }
         }
         .navigationTitle(Text("All groups", bundle: #bundle))
       case .deactivatedUsers:

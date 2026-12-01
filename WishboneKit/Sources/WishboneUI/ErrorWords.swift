@@ -71,13 +71,13 @@ public enum ErrorWords {
       return String(localized: "You can't do this to a primary list.", bundle: #bundle)
     case .unknownFilter, .unknownSort, .cursorMismatch, .imageAttached, .resourceChanged:
       return fault
-    case .unauthorized, .apiVersionRemoved, .lastRecipient, .listHasOtherRecipients, .parentLoop,
+    case .unauthorized, .apiVersionRemoved, .lastRecipient, .listHasOtherRecipients, .parentLoop, .groupLoop,
       .storeBlocked, .cannotEditTargetList, .idempotencyKeyInUse, .unknown:
       // The first two have screens of their own, and reach here only in an answer that those screens don't take.
       // `last_recipient`, `list_has_other_recipients` and
       // `cannot_edit_target_list` a list, and `store_blocked` a store, so the screen that meets each gives its words
-      // (see `lastRecipient(of:)`, `otherRecipients(of:)` and `cannotAddTo(_:)`). `parent_loop` shows the server's
-      // `detail`, as the table says. `idempotency_key_in_use` is not in the table: an unsent change waits on it, and
+      // (see `lastRecipient(of:)`, `otherRecipients(of:)` and `cannotAddTo(_:)`). `parent_loop` and `group_loop` show the
+      // server's `detail`, as the table says. `idempotency_key_in_use` is not in the table: an unsent change waits on it, and
       // Add link and Refresh prices say "Can't reach {address}" for it.
       return refusal.detail
     case .alreadyClaimed, .alreadyInvited, .alreadyRecipient, .alreadyInGroup, .alreadyAttached, .alreadyBlocked:

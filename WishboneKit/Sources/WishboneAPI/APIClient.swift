@@ -108,6 +108,42 @@ public struct APIClient: Sendable {
     try await versioned(.addGroupUser(userID, toGroup: groupID))
   }
 
+  /// `POST /groups`: makes a group, for the admin only. `key` is the form's own `Idempotency-Key`, so a second Save
+  /// after a lost answer makes one group. Gives back the group, with the version that the answer carried.
+  public func createGroup(named name: String, key: String) async throws(APIError) -> Versioned<Group> {
+    try await versioned(.createGroup(named: name, key: key))
+  }
+
+  /// `PATCH /groups/{id}`: renames the group, for the admin only, with no `If-Match`. Gives back the group, with the
+  /// version that the answer carried.
+  public func renameGroup(_ id: String, to name: String) async throws(APIError) -> Versioned<Group> {
+    try await versioned(.renameGroup(id, to: name))
+  }
+
+  /// `DELETE /groups/{id}`: deletes the group, for the admin only. The users in it, and the groups inside it, stay.
+  public func deleteGroup(_ id: String) async throws(APIError) {
+    _ = try await load(.deleteGroup(id))
+  }
+
+  /// `DELETE /groups/{id}/users/{user_id}`: takes the user out of the group, for the admin only. A user who is not
+  /// directly in it is a 404, and a deactivated user a 403 `user_deactivated`.
+  public func removeUser(_ userID: String, fromGroup groupID: String) async throws(APIError) {
+    _ = try await load(.removeGroupUser(userID, fromGroup: groupID))
+  }
+
+  /// `POST /groups/{id}/groups`: puts the inner group directly inside the outer one, for the admin only. A group that
+  /// is directly inside already is a 409 `already_in_group`, which counts as success, and one that would put a group
+  /// inside itself a 422 `group_loop`. Gives back the inner group, with the version that the answer carried.
+  public func addGroup(_ innerID: String, toGroup outerID: String) async throws(APIError) -> Versioned<Group> {
+    try await versioned(.addGroupGroup(innerID, toGroup: outerID))
+  }
+
+  /// `DELETE /groups/{id}/groups/{group_id}`: takes the inner group out of the outer one, for the admin only. A
+  /// group that is not directly inside is a 404.
+  public func removeGroup(_ innerID: String, fromGroup outerID: String) async throws(APIError) {
+    _ = try await load(.removeGroupGroup(innerID, fromGroup: outerID))
+  }
+
   /// `POST /users/me/confirm-profile`: the session's own user confirms their profile. Gives back the user, with the
   /// version that the answer carried. A profile that is already confirmed keeps its first time.
   public func confirmProfile() async throws(APIError) -> Versioned<User> {

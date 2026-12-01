@@ -679,6 +679,37 @@ struct LocalDatabase: Sendable {
     }
   }
 
+  /// Saves a group that the server has just made or renamed, with the version that the answer carried.
+  ///
+  /// It is the server's answer to a write that waits for it: a pull that started before it doesn't remove the new
+  /// group, or put the old name back (see `Answers`).
+  func saveGroupAnswer(_ group: Versioned<Group>) async throws {
+    let row = GroupRow(group)
+    try await change(answering: [.row(row.id, of: GroupRow.self)]) { database in
+      try row.save(database)
+    }
+  }
+
+  /// Removes a group that the server has just deleted, with the memberships of its members, and takes it out of
+  /// every group that it was directly inside. Those keep their versions, so the next pull fetches them again.
+  ///
+  /// It is the server's answer to a delete, which waits for it: a pull that started before it doesn't put the group
+  /// back (see `Answers`).
+  func removeGroupAnswer(_ id: String) async throws {
+    try await change(answering: [.row(id, of: GroupRow.self)]) { database in
+      _ = try GroupRow.deleteOne(database, key: id)
+      try MembershipRow.filter(Column("ownerID") == id).filter(
+        [MembershipRow.Kind.groupUsers, .usersInGroup, .groupGroups].map(\.rawValue).contains(Column("kind"))
+      ).deleteAll(database)
+      for row in try MembershipRow.filter(Column("kind") == MembershipRow.Kind.groupGroups.rawValue).fetchAll(database)
+      where row.memberIDs.contains(id) {
+        try MembershipRow(
+          kind: row.kind, ownerID: row.ownerID, memberIDs: row.memberIDs.filter { $0 != id }, version: row.version
+        ).save(database)
+      }
+    }
+  }
+
   /// Whether the copy holds any blocked store.
   func holdsBlockedStores() async throws -> Bool {
     try await writer.read { database in try BlockedStoreRow.fetchCount(database) > 0 }
