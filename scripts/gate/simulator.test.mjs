@@ -7,6 +7,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { allowedKnownIssues, allowedSkips } from './steps.mjs';
+import { busySpindump, stalledSpindump } from './spindump-fixture.mjs';
+import { idleMainCpuS, idleMainShare, stallGapMs } from './spindump.mjs';
 import { testResults } from './xcresult-fixture.mjs';
 import { readTestResults } from './xcresult.mjs';
 
@@ -42,6 +44,8 @@ import {
   keepStartLogs,
   launchFlake,
   launchFlakeIn,
+  queryStallFlake,
+  queryStallFlakeIn,
   parseArguments,
   pickDevice,
   readinessAnswerLimitMs,
@@ -635,6 +639,7 @@ function journeysRuns(...outcomes) {
   const readings = {
     flake: { passed: false, reading: journeysReading({ [signIn]: 'fail' }, { [signIn]: [noProcessID] }) },
     hang: { passed: false, reading: journeysReading({ [claim]: 'fail', [signIn]: 'pass' }, { [claim]: [hungChange] }) },
+    query: { passed: false, reading: journeysReading({ [signIn]: 'fail', [claim]: 'pass' }, { [signIn]: [queryTimedOut] }) },
     fail: { passed: false, reading: journeysReading({ [signIn]: 'fail' }, { [signIn]: ['SignInJourney.swift:80: Home did not show'] }) },
     pass: { passed: true, reading: journeysReading({ [signIn]: 'pass' }) },
   };
@@ -725,6 +730,101 @@ test('journeys run again only once, whichever flake failed them', async () => {
   for (const outcomes of [['hang', 'hang'], ['hang', 'flake'], ['flake', 'hang'], ['hang', 'fail']]) {
     const { runOnce, runs } = journeysRuns(...outcomes, 'pass');
     assert.equal(await runAgainOnFlake(runOnce, { keep: () => [], say: () => {} }), false);
+    assert.deepEqual(runs, outcomes);
+  }
+});
+
+/** The UI query's time-out, as the result bundle has it on CI (run 46304125655 attempt 1, journeys-1). */
+const queryTimedOut = 'Failed to get matching snapshots: Timed out while evaluating UI query.';
+const dropGift = 'JourneyTests.DropGiftJourney/testDropGift()';
+/** The spindumps of a run, by test: the sign-in journey's stall, the add item journey's busy app, and no other. */
+const spindumps = { [signIn]: stalledSpindump, [addItem]: busySpindump };
+const spindumpOf = (name) => spindumps[name] ?? null;
+
+test("a UI query's time-out with the runner's stall in its spindump is the query stall flake, as on CI", () => {
+  const found = queryStallFlakeIn(journeysReading({ [signIn]: 'fail', [claim]: 'pass' }, { [signIn]: [queryTimedOut] }), spindumpOf);
+  assert.deepEqual(found.map(({ name, stalled }) => ({ name, stalled })), [{ name: signIn, stalled: true }]);
+  // The singular, and a message with the place that XCTest gives it, are the time-out too.
+  const singular = 'MoveJourney.swift:70: Failed to get matching snapshot: Timed out while evaluating UI query.';
+  assert.equal(queryStallFlakeIn(journeysReading({ [signIn]: 'fail' }, { [signIn]: [singular] }), spindumpOf)[0].stalled, true);
+});
+
+test("a UI query's time-out whose app was at work, or with no spindump, is not the query stall flake", () => {
+  // Run 46304127883 attempt 1 (journeys-4): the app's main thread was at work for about 7 minutes.
+  const [busy] = queryStallFlakeIn(journeysReading({ [addItem]: 'fail' }, { [addItem]: [queryTimedOut] }), spindumpOf);
+  assert.equal(busy.stalled, false);
+  assert.match(busy.what, /the app was at work/);
+  const [none] = queryStallFlakeIn(journeysReading({ [dropGift]: 'fail' }, { [dropGift]: [queryTimedOut] }), spindumpOf);
+  assert.deepEqual(none, { name: dropGift, stalled: false, what: 'XCTest attached no spindump' });
+});
+
+test("a UI query's time-out beside a failure of any other kind is not the query stall flake", () => {
+  // Run 46024100104 attempt 1 (journeys-1): the drop gift journey failed with XCTest's stall too.
+  assert.equal(queryStallFlakeIn(journeysReading({ [signIn]: 'fail' }, { [signIn]: [queryTimedOut, 'Stall on main thread.'] }), spindumpOf), null);
+  assert.equal(queryStallFlakeIn(journeysReading({ [signIn]: 'fail', [claim]: 'fail' }, { [signIn]: [queryTimedOut], [claim]: ['ClaimJourney.swift:80: Claimed did not show'] }), spindumpOf), null);
+  assert.equal(queryStallFlakeIn(journeysReading({ [signIn]: 'fail', [runnerError]: 'fail' }, { [signIn]: [queryTimedOut], [runnerError]: ['The test runner encountered an error'] }), spindumpOf), null);
+  assert.equal(queryStallFlakeIn(journeysReading({ [signIn]: 'fail' }, { [signIn]: [] }), spindumpOf), null);
+  assert.equal(queryStallFlakeIn(journeysReading({ [signIn]: 'pass' }), spindumpOf), null);
+  assert.equal(queryStallFlakeIn(readTestResults(undefined), spindumpOf), null);
+});
+
+test("the query stall flake's message is XCTest's time-out of a query, not another of its failures", () => {
+  assert.doesNotMatch('Failed to get matching snapshots: Error getting main window kAXErrorServerNotFound', queryStallFlake.message);
+  assert.doesNotMatch('Failed to get screenshot: Timed out while requesting screenshot.', queryStallFlake.message);
+});
+
+test('journeys that fail with the query stall flake run again once, keep the first run, and name the journey, the gap and the CPU', async () => {
+  const { runOnce, runs } = journeysRuns('query', 'pass');
+  const lines = [];
+  const passed = await runAgainOnFlake(runOnce, { keep: () => ['first.xcresult', 'first.log'], say: (line) => lines.push(line), spindumpOf });
+  assert.equal(passed, true);
+  assert.deepEqual(runs, ['query', 'pass']);
+  assert.deepEqual(lines, [
+    `  ${signIn}: XCTest's UI query timed out, and the spindump has 2.31 s with no samples, and the app's main thread had 0.048 s of CPU, with 98% of its samples in its run loop's wait or in XCTest's query (the named flake "${queryStallFlake.name}"), so this run of the journeys runs again, once. The first run is in first.xcresult and first.log.`,
+  ]);
+});
+
+test("journeys whose UI query timed out with the app at work, or with no spindump, are red, run once, and say what the spindump showed", async () => {
+  for (const [name, words] of [
+    [addItem, /the app was at work, with more than 0\.5 s of CPU\.$/],
+    [dropGift, /XCTest attached no spindump\.$/],
+  ]) {
+    const lines = [];
+    let kept = 0;
+    let runs = 0;
+    const runOnce = async () => ((runs += 1), { passed: false, reading: journeysReading({ [name]: 'fail' }, { [name]: [queryTimedOut] }) });
+    assert.equal(await runAgainOnFlake(runOnce, { keep: () => ((kept += 1), []), say: (line) => lines.push(line), spindumpOf }), false);
+    assert.equal(runs, 1);
+    assert.equal(kept, 0);
+    assert.equal(lines[0], `  XCTest's UI query timed out, but not as the runner stalls (the named flake "${queryStallFlake.name}"), so this run of the journeys doesn't run again:`);
+    assert.ok(lines[1].startsWith(`    ${name}: `));
+    assert.match(lines[1], words);
+  }
+});
+
+test('a run with a stalled query and a busy one is red: every failed test must show the stall', async () => {
+  const reading = journeysReading({ [signIn]: 'fail', [addItem]: 'fail' }, { [signIn]: [queryTimedOut], [addItem]: [queryTimedOut] });
+  let runs = 0;
+  const lines = [];
+  assert.equal(await runAgainOnFlake(async () => ((runs += 1), { passed: false, reading }), { keep: () => [], say: (line) => lines.push(line), spindumpOf }), false);
+  assert.equal(runs, 1);
+  assert.equal(lines.length, 3);
+});
+
+test("the query stall flake is a named flake in the docs, with the gate's bounds", () => {
+  const docs = readFileSync(new URL('../../docs/development.md', import.meta.url), 'utf8');
+  const named = docs.slice(docs.indexOf('### Named flakes'), docs.indexOf('### Seen on CI, not retried'));
+  assert.ok(named.includes(`**${queryStallFlake.name}.**`));
+  const entry = named.slice(named.indexOf(`**${queryStallFlake.name}.**`));
+  assert.ok(entry.includes(`at least ${stallGapMs / 1000} second with no samples`));
+  assert.ok(entry.includes(`at most ${idleMainCpuS} seconds of CPU`));
+  assert.ok(entry.includes(`at least ${idleMainShare * 100}% of its samples`));
+});
+
+test('the query stall flake shares the one run again with the launch and hang flakes', async () => {
+  for (const outcomes of [['query', 'query'], ['query', 'flake'], ['flake', 'query'], ['hang', 'query'], ['query', 'fail']]) {
+    const { runOnce, runs } = journeysRuns(...outcomes, 'pass');
+    assert.equal(await runAgainOnFlake(runOnce, { keep: () => [], say: () => {}, spindumpOf }), false);
     assert.deepEqual(runs, outcomes);
   }
 });
