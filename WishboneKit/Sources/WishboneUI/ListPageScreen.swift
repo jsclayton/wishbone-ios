@@ -57,6 +57,9 @@ struct ListPageScreen: View {
   /// The reorders, for the haptic of each drop.
   @State private var reorders = 0
 
+  /// A drop from another app, while the Add screen's sheet that it opened shows.
+  @State private var dropped: AddDropSheet?
+
   /// The list's selection, which stays empty: no row can be selected. The list takes it only so that the items'
   /// context menu shows (`View.itemRowMenus(in:)`).
   @State private var noSelection: ItemRowTag?
@@ -146,6 +149,9 @@ struct ListPageScreen: View {
     .itemRowMenus(in: session)
     .itemDragContainer(in: session)
     .itemDropTarget(page: .listPage(listID: page.list.id, sort: sort), in: session)
+    // A link, text or image from another app opens the Add screen's sheet, fixed to the list, filled in.
+    .addDropTarget(.listPage(listID: page.list.id), in: session) { dropped = AddDropSheet(drop: $0) }
+    .addDropSheet($dropped, in: session)
     .sensoryFeedback(.impact, trigger: reorders)
     .cantReachLine(of: session)
     .sheet(isPresented: $isEditing) {
