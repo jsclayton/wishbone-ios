@@ -34,6 +34,11 @@ struct UserPageScreen: View {
         if let notice = page.notice {
           NoticeLine(notice: notice, name: page.user.name)
         }
+        // After New user, a line for each group that didn't take the user.
+        ForEach(page.groupsThatDidntTake) { group in
+          Text("\(page.user.name) wasn't added to \(group.name). Add them from the group's page.", bundle: #bundle)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
       if let goodToKnow = page.record.goodToKnow, !goodToKnow.allSatisfy(\.isWhitespace) {
         Section {

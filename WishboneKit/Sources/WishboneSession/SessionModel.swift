@@ -119,6 +119,12 @@ public final class SessionModel {
   /// The session stays while a block shows. See "Version checks" in `docs/spec.md`.
   public private(set) var versionBlock: VersionBlock?
 
+  /// For each user that New user made in this launch, the groups that didn't take them, as the copy had them at
+  /// Save, so a group deleted since is still named. The user's page names each one that the copy doesn't hold them
+  /// directly in. In memory only: the line is for the admin who just made the user. See
+  /// `SessionModel.createUser(_:)`.
+  var groupsThatDidntTake: [String: [GroupRow]] = [:]
+
   let client: APIClient
   let database: LocalDatabase
 

@@ -4,8 +4,8 @@ import WishboneSession
 /// The People page: everyone whom the user sees, by group. "Your children", then "Your parents", then one part for
 /// each of the user's groups, with "through {group}" for a group that the user is in by nesting. A tap on a row
 /// pushes the user's page. For the admin, "For the admin" follows, with rows that push All users, All groups, and
-/// Deactivated. Deactivated is hidden when nobody is deactivated. The add menu comes later. See
-/// `docs/screens/people.md`.
+/// Deactivated. Deactivated is hidden when nobody is deactivated. The admin also gets an add menu in the toolbar, with
+/// New user, whose sheet pushes the new user's page after Save. See `docs/screens/people.md`.
 ///
 /// Its states are the ones that every screen shares. "Nobody to see" says so, as Home does, after a sync that found
 /// nobody.
@@ -17,6 +17,11 @@ import WishboneSession
 /// row has the avatar, then the name with the last name.
 struct PeopleScreen: View {
   let session: SessionModel
+
+  /// The window's pages on the tab. Save in New user pushes the new user's page.
+  @Binding var pages: [Page]
+
+  @State private var isMakingUser = false
 
   /// The width of the window, for the list's column of readable width.
   @State private var width: CGFloat = 0
@@ -73,6 +78,35 @@ struct PeopleScreen: View {
       }
     }
     .navigationTitle(Text("People", bundle: #bundle))
+    .toolbar {
+      // The add menu, for the admin only. Its symbol differs from the tab bar's plus.
+      if page.hasAddMenu {
+        ToolbarItem(placement: .primaryAction) {
+          Menu {
+            Button {
+              isMakingUser = true
+            } label: {
+              Label {
+                Text("New user", bundle: #bundle)
+              } icon: {
+                Image(systemName: "person.badge.plus")
+              }
+            }
+          } label: {
+            Label {
+              Text("Add", bundle: #bundle)
+            } icon: {
+              Image(systemName: "person.badge.plus")
+            }
+          }
+        }
+      }
+    }
+    .sheet(isPresented: $isMakingUser) {
+      NewUserSheet(session: session) { id in pages.append(.user(id: id)) }
+        // The sheet takes the keyboard, so Escape cancels it.
+        .takesTheKeyboard()
+    }
   }
 }
 

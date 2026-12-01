@@ -232,34 +232,7 @@ struct ProfileGateScreen: View {
       Text("Birthday", bundle: #bundle)
         .font(.headline)
         .accessibilityAddTraits(.isHeader)
-      MenuRow(label: Text("Month", bundle: #bundle), value: Text(Self.monthName(draft.birthday.month))) {
-        Picker(selection: month) {
-          ForEach(1...12, id: \.self) { month in
-            Text(Self.monthName(month)).tag(month)
-          }
-        } label: {
-          Text("Month", bundle: #bundle)
-        }
-      }
-      MenuRow(label: Text("Day", bundle: #bundle), value: Text(draft.birthday.day, format: .number)) {
-        Picker(selection: day) {
-          ForEach(1...Self.days(in: draft.birthday.month), id: \.self) { day in
-            Text(day, format: .number).tag(day)
-          }
-        } label: {
-          Text("Day", bundle: #bundle)
-        }
-      }
-      MenuRow(label: Text("Year (optional)", bundle: #bundle), value: yearWords) {
-        Picker(selection: year) {
-          Text("No year", bundle: #bundle).tag(Int?.none)
-          ForEach(Self.years, id: \.self) { year in
-            Text(year, format: .number.grouping(.never)).tag(Int?.some(year))
-          }
-        } label: {
-          Text("Year (optional)", bundle: #bundle)
-        }
-      }
+      BirthdayRows(date: $draft.birthday)
       Text("With a year, your family sees the age you're turning.", bundle: #bundle)
         .font(.footnote)
       if isMarked(.birthday) {
@@ -267,62 +240,6 @@ struct ProfileGateScreen: View {
       }
     }
     .disabled(isSaving)
-  }
-
-  /// The year, or "No year".
-  private var yearWords: Text {
-    if let year = draft.birthday.year {
-      Text(year, format: .number.grouping(.never))
-    } else {
-      Text("No year", bundle: #bundle)
-    }
-  }
-
-  private var month: Binding<Int> {
-    Binding {
-      draft.birthday.month
-    } set: { month in
-      // A day that the new month doesn't have becomes its last.
-      let day = min(draft.birthday.day, Self.days(in: month))
-      draft.birthday = PartialDate(month: month, day: day, year: draft.birthday.year)
-    }
-  }
-
-  private var day: Binding<Int> {
-    Binding {
-      draft.birthday.day
-    } set: { day in
-      draft.birthday = PartialDate(month: draft.birthday.month, day: day, year: draft.birthday.year)
-    }
-  }
-
-  private var year: Binding<Int?> {
-    Binding {
-      draft.birthday.year
-    } set: { year in
-      draft.birthday = PartialDate(month: draft.birthday.month, day: draft.birthday.day, year: year)
-    }
-  }
-
-  /// The month's name in the person's language, such as "June".
-  private static func monthName(_ month: Int) -> String {
-    let names = Calendar.current.standaloneMonthSymbols
-    return names.indices.contains(month - 1) ? names[month - 1] : ""
-  }
-
-  /// The days that a birthday can have in the month, with February 29.
-  private static func days(in month: Int) -> Int {
-    switch month {
-    case 2: 29
-    case 4, 6, 9, 11: 30
-    default: 31
-    }
-  }
-
-  /// The years that a birthday can have, the latest first.
-  private static var years: [Int] {
-    let now = Calendar.current.component(.year, from: .now)
-    return Array((now - 120...now).reversed())
   }
 
   // MARK: - Continue

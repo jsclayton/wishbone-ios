@@ -10,10 +10,12 @@ public enum Route: String, Sendable, CaseIterable {
   case updateMe
   case updateUser
   case users
+  case createUser
   case user
   case groups
   case group
   case groupUsers
+  case addGroupUser
   case groupGroups
   case occasions
   case occasion
@@ -61,7 +63,8 @@ public enum Route: String, Sendable, CaseIterable {
       .gifts, .gift, .blockedStores:
       "GET"
     case .redeemLoginLink, .confirmProfile, .uploadImage, .blockStore, .claim, .search, .createItem, .acknowledgeGift,
-      .restoreGift, .acceptInvitation, .addStoreLink, .refreshPrices, .createList, .createInvitation:
+      .restoreGift, .acceptInvitation, .addStoreLink, .refreshPrices, .createList, .createInvitation, .createUser,
+      .addGroupUser:
       "POST"
     case .updateMe, .updateUser, .updateGift, .updateList, .updateItem, .updateStoreLink: "PATCH"
     case .revokeCurrentSession, .unblockStore, .leaveList, .unclaimGift, .deleteList, .declineInvitation, .deleteItem,
@@ -82,11 +85,11 @@ public enum Route: String, Sendable, CaseIterable {
     case .redeemLoginLink: "/login-links/redeem"
     case .versions: "/versions"
     case .me, .updateMe: "/users/me"
-    case .users: "/users"
+    case .users, .createUser: "/users"
     case .user, .updateUser: "/users/{id}"
     case .groups: "/groups"
     case .group: "/groups/{id}"
-    case .groupUsers: "/groups/{id}/users"
+    case .groupUsers, .addGroupUser: "/groups/{id}/users"
     case .groupGroups: "/groups/{id}/groups"
     case .occasions: "/occasions"
     case .occasion: "/occasions/{id}"
@@ -130,7 +133,7 @@ public enum Route: String, Sendable, CaseIterable {
       .leaveList, .revokeCurrentSession, .confirmProfile,
       .uploadImage, .me, .search, .createItem, .updateList, .deleteList, .acceptInvitation, .declineInvitation,
       .updateItem, .deleteItem, .addStoreLink, .updateStoreLink, .deleteStoreLink, .refreshPrices, .createList,
-      .createInvitation:
+      .createInvitation, .createUser, .addGroupUser:
       false
     }
   }
@@ -154,7 +157,8 @@ public enum Route: String, Sendable, CaseIterable {
       .revokeCurrentSession,
       .confirmProfile, .uploadImage, .me,
       .search, .createItem, .updateList, .deleteList, .acceptInvitation, .declineInvitation, .updateItem, .deleteItem,
-      .addStoreLink, .updateStoreLink, .deleteStoreLink, .refreshPrices, .createList, .createInvitation:
+      .addStoreLink, .updateStoreLink, .deleteStoreLink, .refreshPrices, .createList, .createInvitation, .createUser,
+      .addGroupUser:
       []
     }
   }
@@ -187,6 +191,9 @@ public enum Route: String, Sendable, CaseIterable {
     // item and the address stay the same and nothing was added, so a second tap after a lost answer adds the link
     // once. Refresh prices takes a new key on each tap: a second Refresh on purpose reads the pages again.
     case .addStoreLink, .refreshPrices: ["Idempotency-Key"]
+    // New user waits for the server. Its key is the form's own, so a second Save after a lost answer makes one user.
+    // Each add to a group that follows it has a key of its own, for the client's one resend.
+    case .createUser, .addGroupUser: ["Idempotency-Key"]
     // An unsent change keeps its key, so a resend after a lost connection, or in a later sync, is the same write.
     // A create of a list is an unsent change too: its key makes a resend after a lost answer make one list. So is an
     // invitation: a resend makes one invitation, and a withdraw is a decline's route.
@@ -207,6 +214,8 @@ public enum Route: String, Sendable, CaseIterable {
     case .redeemLoginLink: fields(of: RedeemBody.CodingKeys.self)
     case .updateMe, .updateUser: fields(of: UserChanges.CodingKeys.self, nested: ["birthday": PartialDate.fields])
     case .blockStore: fields(of: BlockStoreBody.CodingKeys.self)
+    case .createUser: fields(of: NewUser.CodingKeys.self, nested: ["birthday": PartialDate.fields])
+    case .addGroupUser: fields(of: AddGroupUserBody.CodingKeys.self)
     case .claim: fields(of: ClaimBody.CodingKeys.self)
     case .updateGift: fields(of: GiftChanges.CodingKeys.self)
     case .updateList: fields(of: ListChanges.CodingKeys.self)
@@ -237,7 +246,7 @@ public enum Route: String, Sendable, CaseIterable {
     case .health: Health.fields
     case .redeemLoginLink: RedeemedLoginLink.fields
     case .versions: VersionsBody.fields
-    case .me, .updateMe, .updateUser, .user, .confirmProfile: User.fields
+    case .me, .updateMe, .updateUser, .user, .confirmProfile, .createUser, .addGroupUser: User.fields
     case .uploadImage: ImageSummary.fields
     case .users: Page<VersionedRow<User>>.fields
     case .groups: Page<VersionedRow<Group>>.fields
@@ -416,6 +425,62 @@ public struct UserChanges: Codable, Sendable, Equatable {
   }
 }
 
+/// The body of `POST /users`: a new user. Only the admin makes users. It never has a time zone: the user's own device
+/// reports it. See "New user" in `docs/spec.md`.
+public struct NewUser: Encodable, Sendable, Equatable {
+  /// The first name, 1 to 100 characters.
+  public let name: String
+
+  /// The last name, at most 100 characters. Nil is none, and is not sent.
+  public let lastName: String?
+
+  /// The month and day, and the year or none. A birthday with no year sends the year as `null`.
+  public let birthday: PartialDate
+
+  /// The IDs of the new user's parents. Empty is none, and is not sent.
+  public let parentIDs: [String]
+
+  public init(name: String, lastName: String? = nil, birthday: PartialDate, parentIDs: [String] = []) {
+    self.name = name
+    self.lastName = lastName
+    self.birthday = birthday
+    self.parentIDs = parentIDs
+  }
+
+  enum CodingKeys: String, CodingKey, CaseIterable {
+    case name
+    case lastName = "last_name"
+    case birthday
+    case parentIDs = "parent_ids"
+  }
+
+  private enum BirthdayKeys: String, CodingKey {
+    case month
+    case day
+    case year
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(name, forKey: .name)
+    try container.encodeIfPresent(lastName, forKey: .lastName)
+    var date = container.nestedContainer(keyedBy: BirthdayKeys.self, forKey: .birthday)
+    try date.encode(birthday.month, forKey: .month)
+    try date.encode(birthday.day, forKey: .day)
+    try date.encode(birthday.year, forKey: .year)
+    if !parentIDs.isEmpty { try container.encode(parentIDs, forKey: .parentIDs) }
+  }
+}
+
+/// The body of `POST /groups/{id}/users`: the user to add directly to the group.
+struct AddGroupUserBody: Encodable, Sendable {
+  let userID: String
+
+  enum CodingKeys: String, CodingKey, CaseIterable {
+    case userID = "user_id"
+  }
+}
+
 extension Endpoint where Response == User {
   /// The session's own user.
   static var me: Endpoint {
@@ -445,6 +510,18 @@ extension Endpoint where Response == User {
   /// Confirms the profile of the session's own user. Only the user can.
   static var confirmProfile: Endpoint {
     Endpoint(route: .confirmProfile)
+  }
+
+  /// Makes a user, with the form's own key, so that a second Save after a lost answer makes one user.
+  static func createUser(_ user: NewUser, key: String) -> Endpoint {
+    Endpoint(route: .createUser, body: user, idempotencyKey: key)
+  }
+
+  /// Adds the user directly to the group, with a key of its own, for the client's one resend after a lost connection.
+  static func addGroupUser(_ userID: String, toGroup groupID: String) -> Endpoint {
+    Endpoint(
+      route: .addGroupUser, parameters: ["id": groupID], body: AddGroupUserBody(userID: userID),
+      idempotencyKey: UUID().uuidString)
   }
 }
 

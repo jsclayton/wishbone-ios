@@ -43,7 +43,7 @@ struct PageScreen: View {
       } else {
         NotFoundPage()
       }
-    case .people: PeopleScreen(session: session)
+    case .people: PeopleScreen(session: session, pages: $pages)
     case .forAdmin(let page): ForAdminScreen(page: page, session: session)
     case .occasions: OccasionsScreen(session: session)
     case .sharedOccasion(let id):

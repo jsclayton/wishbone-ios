@@ -34,8 +34,8 @@ struct TypedChangesTests {
   func oneWay() throws {
     let files = try Repo.swiftFiles(under: Repo.shipped)
     #expect(files.contains { $0.path == TypedChangesScan.mark })
-    // The forms that exist: the add form, Edit item, Edit list and New list.
-    let forms = ["AddFormScreen", "EditItemSheet", "EditListSheet", "NewListSheet"]
+    // The forms that exist: the add form, Edit item, Edit list, New list and New user.
+    let forms = ["AddFormScreen", "EditItemSheet", "EditListSheet", "NewListSheet", "NewUserSheet"]
     for form in forms {
       let path = Repo.module("WishboneUI") + "/\(form).swift"
       let file = try #require(files.first { $0.path == path })

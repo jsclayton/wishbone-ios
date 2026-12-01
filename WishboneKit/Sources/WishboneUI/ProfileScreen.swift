@@ -298,34 +298,7 @@ struct ProfileScreen: View {
       Text("Birthday", bundle: #bundle)
         .font(.headline)
         .accessibilityAddTraits(.isHeader)
-      MenuRow(label: Text("Month", bundle: #bundle), value: Text(Self.monthName(date.month))) {
-        Picker(selection: month) {
-          ForEach(1...12, id: \.self) { month in
-            Text(Self.monthName(month)).tag(month)
-          }
-        } label: {
-          Text("Month", bundle: #bundle)
-        }
-      }
-      MenuRow(label: Text("Day", bundle: #bundle), value: Text(date.day, format: .number)) {
-        Picker(selection: day) {
-          ForEach(1...Self.days(in: date.month), id: \.self) { day in
-            Text(day, format: .number).tag(day)
-          }
-        } label: {
-          Text("Day", bundle: #bundle)
-        }
-      }
-      MenuRow(label: Text("Year (optional)", bundle: #bundle), value: yearWords) {
-        Picker(selection: year) {
-          Text("No year", bundle: #bundle).tag(Int?.none)
-          ForEach(Self.years, id: \.self) { year in
-            Text(year, format: .number.grouping(.never)).tag(Int?.some(year))
-          }
-        } label: {
-          Text("Year (optional)", bundle: #bundle)
-        }
-      }
+      BirthdayRows(date: birthdayPick)
       // A row, not the section's footer: a form draws a footer in the system's secondary gray, below 4.5:1.
       Group {
         if page.isOwn {
@@ -343,59 +316,13 @@ struct ProfileScreen: View {
     page.record.birthday
   }
 
-  /// The year, or "No year".
-  private var yearWords: Text {
-    if let year = date.year {
-      Text(year, format: .number.grouping(.never))
-    } else {
-      Text("No year", bundle: #bundle)
-    }
-  }
-
-  private var month: Binding<Int> {
+  /// The birthday: each pick saves the whole date.
+  private var birthdayPick: Binding<PartialDate> {
     Binding {
-      date.month
-    } set: { month in
-      // A day that the new month doesn't have becomes its last.
-      save(PartialDate(month: month, day: min(date.day, Self.days(in: month)), year: date.year))
+      date
+    } set: { date in
+      save(date)
     }
-  }
-
-  private var day: Binding<Int> {
-    Binding {
-      date.day
-    } set: { day in
-      save(PartialDate(month: date.month, day: day, year: date.year))
-    }
-  }
-
-  private var year: Binding<Int?> {
-    Binding {
-      date.year
-    } set: { year in
-      save(PartialDate(month: date.month, day: date.day, year: year))
-    }
-  }
-
-  /// The month's name in the person's language, such as "June".
-  private static func monthName(_ month: Int) -> String {
-    let names = Calendar.current.standaloneMonthSymbols
-    return names.indices.contains(month - 1) ? names[month - 1] : ""
-  }
-
-  /// The days that a birthday can have in the month, with February 29.
-  private static func days(in month: Int) -> Int {
-    switch month {
-    case 2: 29
-    case 4, 6, 9, 11: 30
-    default: 31
-    }
-  }
-
-  /// The years that a birthday can have, the latest first.
-  private static var years: [Int] {
-    let now = Calendar.current.component(.year, from: .now)
-    return Array((now - 120...now).reversed())
   }
 
   // MARK: - Good to know
