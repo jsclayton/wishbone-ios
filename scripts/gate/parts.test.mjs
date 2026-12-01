@@ -112,6 +112,7 @@ test('the simulator script takes a shard, and runs only its journeys, with the h
   assert.throws(() => parseArguments(['--shard=journeys-1', '--shard=journeys-2']), /one shard, not 2/);
   assert.deepEqual(journeyTargets(undefined), ['JourneyTests']);
   assert.deepEqual(journeyTargets(shardNamed('journeys-3')), [
+    'JourneyTests/EditListJourney/testEditListHoldsTypedChanges',
     'JourneyTests/FirstSyncFailedJourney/testFirstSyncFailed',
     'JourneyTests/MoveJourney/testMove',
     'JourneyTests/ReorderJourney/testReorder',
