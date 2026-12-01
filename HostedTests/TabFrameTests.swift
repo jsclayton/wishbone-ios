@@ -245,9 +245,19 @@ final class FrameWindow {
 
 /// Returns when the window meets the condition. It looks again at each turn, and never decides by a length of
 /// time: the suite's time limit ends a wait for something that never comes.
+///
+/// The time limit cancels the test. The wait then records what it waited for, at the line that waits, and returns:
+/// so a time-out says which wait it was, and the test ends.
 @MainActor
-func until(_ condition: @MainActor () -> Bool) async {
+func until(
+  _ what: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation, _ condition: @MainActor () -> Bool
+) async {
   while !condition() {
+    if Task.isCancelled {
+      Issue.record(
+        "Waited until the time limit for \(what?.rawValue ?? "the condition")", sourceLocation: sourceLocation)
+      return
+    }
     try? await Task.sleep(for: .milliseconds(20))
   }
 }
