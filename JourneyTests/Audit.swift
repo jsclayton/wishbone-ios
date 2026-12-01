@@ -574,6 +574,22 @@ enum Audit {
       {
         return true
       }
+      // Content that the screen's bottom edge cuts, on a screen with no tab bar, such as a sheet: a list's last row on
+      // the screen goes on below the window, and a person reads it only after scrolling it up. The contrast check
+      // measures the part of its text that shows, at the very bottom of the screen, and the result depends on where
+      // the list stopped. On 2026-12-01, in a local gate run, `Settings, in dark mode` failed contrast on
+      // Acknowledgements at y 862.5 to 882.8 on an 874-point screen, and the same head passed in the next run. The
+      // scrolled audits at the largest text size leave the list wherever their last drag stopped, so the settings
+      // after it read the list at a place that differs from run to run: in a run that passed, dark mode read
+      // Settings 50 points lower than it opened, with Acknowledgements cut by the bottom edge in the same way. The
+      // exception is for contrast only, and only for an element that shows in part, with its bottom below the
+      // window's. A row that ends on the screen is always measured.
+      if issue.auditType == .contrast, let element, !app.tabBars.firstMatch.exists,
+        case let window = app.windows.firstMatch.frame, element.frame.minY < window.maxY,
+        element.frame.maxY > window.maxY + 0.5
+      {
+        return true
+      }
       // The element's words, its type, such as a text field, and its place, so a failure says which it is.
       // An issue with no element is one that XCUI can't place: its element went from the screen between the audit
       // and this read. The audit runs again. See `audit`.
