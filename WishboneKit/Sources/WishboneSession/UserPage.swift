@@ -44,7 +44,7 @@ public struct UserPage: Equatable, Sendable {
   /// For the admin, after New user: each group picked that didn't take the user, by name. A line names each one:
   /// "{name} wasn't added to {group}. Add them from the group's page." A group goes from it once the copy holds the
   /// user directly in it. Empty for anyone else, and for a user that New user didn't make in this launch.
-  public let groupsThatDidntTake: [GroupRow]
+  public let groupsThatDidntTake: [PickedGroup]
 
   /// A birthday as the header shows it.
   public struct Birthday: Equatable, Sendable {

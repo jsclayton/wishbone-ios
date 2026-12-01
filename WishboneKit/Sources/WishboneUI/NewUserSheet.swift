@@ -71,7 +71,8 @@ struct NewUserSheet: View {
         case .groups:
           ChoicesPicker(
             title: Text("Groups", bundle: #bundle), choices: session.groupChoices.map(Choice.init),
-            picked: $draft.groupIDs)
+            picked: Binding(
+              get: { draft.groupIDs }, set: { draft.pickGroups($0, from: session.groupChoices) }))
         }
       }
       .holdsTypedChanges(draft.hasTypedChanges, as: .newUser)

@@ -17,6 +17,7 @@ final class NewUserTests {
 
   static let create = Route("POST", "/users")
   static let addToGroup = Route("POST", "/groups/{id}/users")
+  static let versions = Route("GET", "/versions")
 
   let instance: Instance
 
@@ -67,6 +68,10 @@ final class NewUserTests {
     draft.parentIDs = [parent.id]
     let name = instance.builder.name("Ava")
 
+    // No sync brings the user: their page opens from the create's own answer.
+    let syncs = instance.conditioner.hold(Self.versions, at: .request)
+    defer { syncs.release() }
+
     guard case .made(let id) = await admin.createUser(&draft) else {
       Issue.record("Save didn't make the user")
       return
@@ -88,7 +93,7 @@ final class NewUserTests {
     #expect(made["parents"].array?.compactMap { $0["id"].string } == [parent.id])
     #expect(made["timezone"] == nil)
 
-    // Their page opens from the copy.
+    // Their page opens from the copy, with no sync since Save.
     await until { admin.userPage(id: id) != nil }
     let page = try #require(admin.userPage(id: id))
     #expect(page.user.name == name)
@@ -127,7 +132,7 @@ final class NewUserTests {
     #expect(Set(admin.groupChoices.map(\.id)).isSuperset(of: [household.id, cousins.id]))
 
     var draft = draft("Ava")
-    draft.groupIDs = [household.id, cousins.id]
+    draft.pickGroups([household.id, cousins.id], from: admin.groupChoices)
     guard case .made(let id) = await admin.createUser(&draft) else {
       Issue.record("Save didn't make the user")
       return
@@ -153,7 +158,7 @@ final class NewUserTests {
     _ = try await instance.builder.admin.signedIn().send("DELETE", "/groups/\(gone.id)").expecting(204)
 
     var draft = draft("Ava")
-    draft.groupIDs = [household.id, gone.id]
+    draft.pickGroups([household.id, gone.id], from: admin.groupChoices)
     guard case .made(let id) = await admin.createUser(&draft) else {
       Issue.record("A group that didn't take the user kept the user from being made")
       return
@@ -165,10 +170,58 @@ final class NewUserTests {
 
     // Their page names the group that didn't take them, and still does after a sync takes the group from the copy.
     await until { admin.userPage(id: id) != nil }
-    #expect(admin.userPage(id: id)?.groupsThatDidntTake == [goneRow])
+    #expect(admin.userPage(id: id)?.groupsThatDidntTake == [PickedGroup(goneRow)])
     await admin.syncNow()
     await until { !admin.groups.contains { $0.id == gone.id } }
     #expect(admin.userPage(id: id)?.groupsThatDidntTake.map(\.name) == [goneRow.name])
+  }
+
+  @Test("A group picked that left the copy before Save is named on the user's page, by the name it was picked by")
+  func groupGoneBeforeSave() async throws {
+    let household = try await instance.builder.group("Household")
+    let gone = try await instance.builder.group("Gone")
+    let admin = try await signedInAdmin()
+
+    // The admin picks the group. Another admin window deletes it, and a sync takes it from the copy before Save.
+    var draft = draft("Ava")
+    draft.pickGroups([household.id, gone.id], from: admin.groupChoices)
+    _ = try await instance.builder.admin.signedIn().send("DELETE", "/groups/\(gone.id)").expecting(204)
+    await admin.syncNow()
+    await until { !admin.groups.contains { $0.id == gone.id } }
+    // A pick after that, in the picker that no longer lists the group, keeps it with its name.
+    draft.pickGroups(draft.groupIDs, from: admin.groupChoices)
+    #expect(
+      draft.groups == [PickedGroup(id: household.id, name: household.name), PickedGroup(id: gone.id, name: gone.name)])
+
+    guard case .made(let id) = await admin.createUser(&draft) else {
+      Issue.record("A group that left the copy kept the user from being made")
+      return
+    }
+    #expect(try await usersOnServer(inGroup: household.id).contains(id))
+    await until { admin.userPage(id: id) != nil }
+    #expect(admin.userPage(id: id)?.groupsThatDidntTake == [PickedGroup(id: gone.id, name: gone.name)])
+  }
+
+  @Test("A sync after Save brings the parents' records and the groups' members")
+  func syncsAfterSave() async throws {
+    let parent = try await instance.builder.person("Morgan", signedIn: false)
+    let household = try await instance.builder.group("Household")
+    let admin = try await signedInAdmin()
+    #expect(admin.userPage(id: parent.id)?.record.childIDs.isEmpty == true)
+
+    var draft = draft("Ava")
+    draft.parentIDs = [parent.id]
+    draft.pickGroups([household.id], from: admin.groupChoices)
+    guard case .made(let id) = await admin.createUser(&draft) else {
+      Issue.record("Save didn't make the user")
+      return
+    }
+
+    // The test starts no sync: Save's own brings the parent's new child and the group's new member.
+    await until {
+      admin.userPage(id: parent.id)?.record.childIDs.contains(id) == true
+        && admin.members(.groupUsers, of: household.id)?.contains(id) == true
+    }
   }
 
   @Test("The line for a group goes once the copy holds the user directly in it")
@@ -180,7 +233,7 @@ final class NewUserTests {
       Route("POST", "/groups/\(household.id)/users"), with: try .problem(403, code: "forbidden"))
 
     var draft = draft("Ava")
-    draft.groupIDs = [household.id]
+    draft.pickGroups([household.id], from: admin.groupChoices)
     guard case .made(let id) = await admin.createUser(&draft) else {
       Issue.record("Save didn't make the user")
       return
@@ -219,7 +272,7 @@ final class NewUserTests {
     let household = try await instance.builder.group("Household")
     let admin = try await signedInAdmin()
     var draft = draft("Ava")
-    draft.groupIDs = [household.id]
+    draft.pickGroups([household.id], from: admin.groupChoices)
     let typed = draft
     let name = instance.builder.name("Ava")
 

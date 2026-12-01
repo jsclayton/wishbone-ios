@@ -25,14 +25,30 @@ public struct NewUserDraft: Sendable, Equatable {
   /// The IDs of the users picked as the new user's parents.
   public var parentIDs: Set<String> = []
 
+  /// The groups picked for the new user, each with its name as the copy had it at the pick. A group that leaves the
+  /// copy before Save keeps its name here, so the user's page can name it if it doesn't take the user.
+  public var groups: Set<PickedGroup> = []
+
   /// The IDs of the groups picked for the new user.
-  public var groupIDs: Set<String> = []
+  public var groupIDs: Set<String> {
+    Set(groups.map(\.id))
+  }
 
   /// The create's `Idempotency-Key`, and the body that it was made for. Another body gets a new key: the server
   /// refuses a key again with another body.
   private var key: (value: String, user: NewUser)?
 
   public init() {}
+
+  /// Picks the groups with the IDs, as the Groups picker does: a group still picked keeps its name, and a group
+  /// newly picked takes its name from the choices.
+  public mutating func pickGroups(_ ids: Set<String>, from choices: [GroupRow]) {
+    groups = groups.filter { ids.contains($0.id) }
+    let kept = groupIDs
+    for choice in choices where ids.contains(choice.id) && !kept.contains(choice.id) {
+      groups.insert(PickedGroup(choice))
+    }
+  }
 
   /// The name with no space at either end. Save needs one that is not empty.
   public var trimmedName: String {
@@ -48,7 +64,7 @@ public struct NewUserDraft: Sendable, Equatable {
   /// Whether the admin typed or picked anything. The form asks before it closes with typed changes.
   public var hasTypedChanges: Bool {
     !name.isEmpty || !lastName.isEmpty || month != nil || day != nil || year != nil || !parentIDs.isEmpty
-      || !groupIDs.isEmpty
+      || !groups.isEmpty
   }
 
   /// The fields that Save finds not valid, which the form marks. Empty when Save can send the user.
@@ -95,7 +111,23 @@ public struct NewUserDraft: Sendable, Equatable {
   /// Two drafts are equal when the admin's fields are: the key is not one of them.
   public static func == (lhs: NewUserDraft, rhs: NewUserDraft) -> Bool {
     (lhs.name, lhs.lastName, lhs.month, lhs.day, lhs.year) == (rhs.name, rhs.lastName, rhs.month, rhs.day, rhs.year)
-      && lhs.parentIDs == rhs.parentIDs && lhs.groupIDs == rhs.groupIDs
+      && lhs.parentIDs == rhs.parentIDs && lhs.groups == rhs.groups
+  }
+}
+
+/// A group picked in New user: its ID, and its name as the copy had it at the pick. The user's page names a group
+/// that didn't take the user by it, even once the group has left the copy.
+public struct PickedGroup: Sendable, Hashable, Identifiable {
+  public let id: String
+  public let name: String
+
+  public init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+
+  public init(_ group: GroupRow) {
+    self.init(id: group.id, name: group.name)
   }
 }
 
@@ -166,9 +198,18 @@ extension SessionModel {
       return .failed
     }
 
+    // Every group picked, by name, the ones that left the copy since the pick too: the server is the authority, and
+    // a group it no longer has refuses the user, so the user's page names it.
     let id = made.resource.id
-    var didntTake: [GroupRow] = []
-    for group in groupChoices where draft.groupIDs.contains(group.id) {
+    var didntTake: [PickedGroup] = []
+    let picked = draft.groups.sorted {
+      switch $0.name.localizedStandardCompare($1.name) {
+      case .orderedAscending: true
+      case .orderedDescending: false
+      case .orderedSame: $0.id < $1.id
+      }
+    }
+    for group in picked {
       do {
         _ = try await client.addUser(id, toGroup: group.id)
       } catch APIError.refused(let refusal) where refusal.code.isSuccess {
@@ -180,9 +221,8 @@ extension SessionModel {
       }
     }
     if !didntTake.isEmpty { groupsThatDidntTake[id] = didntTake }
-    // The parents' records and the groups' members changed on the server. A sync brings them, and one that runs now
-    // asked before the user was made.
-    syncAgainIfSyncing()
+    // The parents' records and the groups' members changed on the server. A sync brings them. One that runs now
+    // asked before the user was made, so `syncNow()` waits for it to end and starts the next.
     Task { await syncNow() }
     return .made(id: id)
   }
