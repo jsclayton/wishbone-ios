@@ -25,6 +25,10 @@ struct ProfileScreen: View {
   @State private var goodToKnow: String
   @FocusState private var focused: Field?
 
+  /// The field and the text that the screen last saved, until the field takes the focus again. As the screen goes,
+  /// the focus change and the disappearance can both save the focused field: the second one saves nothing.
+  @State private var lastSaved: (field: Field, text: String)?
+
   /// Whether the name lost the focus empty: the field is marked, and nothing is saved.
   @State private var isNameMissing = false
 
@@ -71,8 +75,9 @@ struct ProfileScreen: View {
       .navigationBarTitleDisplayMode(.inline)
     #endif
     // A field loses the focus when another takes it, when the keyboard goes, and when the screen goes.
-    .onChange(of: focused) { left, _ in
+    .onChange(of: focused) { left, taken in
       if let left { save(left) }
+      if let taken, taken == lastSaved?.field { lastSaved = nil }
     }
     .onDisappear {
       if let focused { save(focused) }
@@ -112,9 +117,13 @@ struct ProfileScreen: View {
 
   // MARK: - Saving
 
-  /// Saves the field that lost the focus. An empty name is marked, and saves nothing.
+  /// Saves the field that lost the focus. An empty name is marked, and saves nothing. A field that the screen saved
+  /// already, with the same text, saves nothing again.
   private func save(_ field: Field) {
     let id = page.user.id
+    let text = self.text(of: field)
+    guard lastSaved?.field != field || lastSaved?.text != text else { return }
+    lastSaved = (field, text)
     switch field {
     case .name:
       guard !name.allSatisfy(\.isWhitespace) else {
@@ -126,6 +135,14 @@ struct ProfileScreen: View {
       Task { await session.editProfile(ofUser: id, .lastName(lastName)) }
     case .goodToKnow:
       Task { await session.editProfile(ofUser: id, .goodToKnow(goodToKnow)) }
+    }
+  }
+
+  private func text(of field: Field) -> String {
+    switch field {
+    case .name: name
+    case .lastName: lastName
+    case .goodToKnow: goodToKnow
     }
   }
 
