@@ -21,7 +21,7 @@ import WishboneSession
 //
 // **A drop on a list's page lands at its point.** Each item's row is a target of its own: a drop on its top half lands
 // before its item, and on its bottom half after it. The rest of the page takes a drop at the end. A person's page takes
-// no drop yet. See "Where an item can land" in `docs/spec.md`.
+// no item's drop yet (a drop from another app is `AddDrop`). See "Where an item can land" in `docs/spec.md`.
 //
 // **A target that refuses shows no highlight.** The drag that is on its way is known to every window (`ItemDrags`), so
 // each target is a drop target only for a drag that it takes. It takes none from another session, of an item that the

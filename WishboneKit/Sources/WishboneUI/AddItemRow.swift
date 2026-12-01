@@ -29,11 +29,16 @@ struct AddItemRow: View {
 
 /// The Add screen in a sheet, fixed to a list. The form is pushed inside the sheet, so there is never a sheet on a
 /// sheet. After Add, the sheet closes, and the item is at the end of the list. See `docs/screens/add.md`.
-private struct AddSheet: View {
+///
+/// A drop from another app on a list's page opens it with the drop, which it searches as it opens.
+struct AddSheet: View {
   let session: SessionModel
 
   /// The field's text and the line under it. Each sheet starts empty.
   @State private var state: AddScreenState
+
+  /// The drop that the sheet searches as it opens, until it starts.
+  @State private var drop: DroppedThing?
 
   @Environment(\.dismiss) private var dismiss
 
@@ -42,9 +47,16 @@ private struct AddSheet: View {
     _state = State(initialValue: AddScreenState(fixedTo: listID))
   }
 
+  /// The sheet of a drop from another app on a list's page, fixed to that list.
+  init(session: SessionModel, drop: AddDrop) {
+    self.session = session
+    _state = State(initialValue: drop.screen)
+    _drop = State(initialValue: drop.dropped)
+  }
+
   var body: some View {
     NavigationStack {
-      AddScreen(session: session, state: $state, close: { dismiss() })
+      AddScreen(session: session, state: $state, close: { dismiss() }, drop: $drop)
     }
   }
 }

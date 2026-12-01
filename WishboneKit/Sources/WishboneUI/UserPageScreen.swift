@@ -21,6 +21,9 @@ struct UserPageScreen: View {
   /// context menu shows (`View.itemRowMenus(in:)`).
   @State private var noSelection: ItemRowTag?
 
+  /// A drop from another app on the items part, while the Add screen's sheet that it opened shows.
+  @State private var dropped: AddDropSheet?
+
   var body: some View {
     // The list takes a selection only so that the items' context menu shows: no row can be selected
     // (`View.itemRowMenus(in:)`).
@@ -40,21 +43,26 @@ struct UserPageScreen: View {
       }
       if let list = page.primaryList {
         Section {
-          if page.seesClaimsAsParent {
-            Text("You see what's been claimed here. Fully claimed items don't show.", bundle: #bundle)
+          // Each row of the items part takes a link, text or image from another app, when the user can edit the
+          // list: the Add screen's sheet opens, fixed to the list, filled in. The page as a whole is no target.
+          Group {
+            if page.seesClaimsAsParent {
+              Text("You see what's been claimed here. Fully claimed items don't show.", bundle: #bundle)
+            }
+            if page.items.isEmpty {
+              noItems(on: list)
+            }
+            ForEach(page.items) { item in
+              ItemRowLink(
+                item: item, tileUserID: list.recipientIDs.first ?? page.user.id, session: session, pages: $pages
+              )
+              .tag(ItemRowTag(itemID: item.id))
+            }
+            if list.canEdit {
+              AddItemRow(session: session, listID: list.id)
+            }
           }
-          if page.items.isEmpty {
-            noItems(on: list)
-          }
-          ForEach(page.items) { item in
-            ItemRowLink(
-              item: item, tileUserID: list.recipientIDs.first ?? page.user.id, session: session, pages: $pages
-            )
-            .tag(ItemRowTag(itemID: item.id))
-          }
-          if list.canEdit {
-            AddItemRow(session: session, listID: list.id)
-          }
+          .addDropTarget(.listPage(listID: list.id), in: session) { dropped = AddDropSheet(drop: $0) }
         }
       }
       if !page.otherLists.isEmpty {
@@ -69,10 +77,11 @@ struct UserPageScreen: View {
         }
       }
     }
-    // The item rows are the source of a drag of an item. The page takes no drop yet: see "Where an item can land" in
-    // `docs/spec.md`.
+    // The item rows are the source of a drag of an item. The page takes no item's drop yet: see "Where an item can
+    // land" in `docs/spec.md`.
     .itemRowMenus(in: session)
     .itemDragContainer(in: session)
+    .addDropSheet($dropped, in: session)
     .cantReachLine(of: session)
     .navigationTitle(Text(page.user.name))
     #if os(iOS)

@@ -28,6 +28,10 @@ struct AddScreen: View {
   /// Closes the sheet, when the screen is in a list's sheet. Nil in the screen's place.
   var close: (() -> Void)?
 
+  /// A drop from another app on a list's page, which opened the screen in its sheet: the screen searches it as it
+  /// opens, and then it is nil.
+  var drop: Binding<DroppedThing?> = .constant(nil)
+
   @FocusState private var isFieldFocused: Bool
 
   /// The add form, pushed after a search. It is not restored with the window.
@@ -138,6 +142,14 @@ struct AddScreen: View {
       }
     }
     .sensoryFeedback(.success, trigger: adds)
+    // A drop from another app: one link, text or image, searched as a share is. See "A drop from another app starts
+    // an add" in `docs/spec.md`.
+    .addDropTarget(.addScreen, in: session) { search(dropped: $0.dropped) }
+    .onChange(of: drop.wrappedValue, initial: true) { _, dropped in
+      guard let dropped else { return }
+      drop.wrappedValue = nil
+      search(dropped: dropped)
+    }
     // The system photo picker runs outside the app: it needs no photo library permission.
     .photosPicker(isPresented: $isChoosingPhoto, selection: $chosenPhoto, matching: .images)
     .task(id: chosenPhoto) { await searchChosenPhoto() }
@@ -157,7 +169,12 @@ struct AddScreen: View {
     // The screen opens with its field ready, when it is empty. Back from the form, with the text still in the
     // field, and the screen after an add, with its "Added" row, open with no keyboard. Where the system shows the
     // field as a button, in a tab bar at the top of a wide window, the field opens with a tap on that button.
-    .onAppear { isFieldFocused = form == nil && state.text.isEmpty && state.added == nil }
+    // A sheet that a drop opened searches at once, with no keyboard.
+    .onAppear {
+      isFieldFocused =
+        form == nil && state.text.isEmpty && state.added == nil && state.searching == nil
+        && drop.wrappedValue == nil
+    }
     // The "Added" row stays until the user leaves the screen: another tab, or a page pushed over it.
     .onDisappear {
       if form == nil { state.left() }
@@ -297,6 +314,19 @@ struct AddScreen: View {
     guard let started = state.startSearch(ofPhoto: photo) else {
       searching?.cancel()
       searching = nil
+      return
+    }
+    run(started)
+  }
+
+  /// Searches a drop from another app, as a share is searched. The field's text stays. A drop that Wishbone can't use
+  /// changes nothing, and an image that the device couldn't read sends nothing, and the line says why.
+  private func search(dropped: DroppedThing) {
+    guard let started = state.startSearch(ofDrop: dropped) else {
+      if state.phase == .unreadablePhoto {
+        searching?.cancel()
+        searching = nil
+      }
       return
     }
     run(started)
