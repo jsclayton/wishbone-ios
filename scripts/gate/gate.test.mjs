@@ -385,21 +385,28 @@ test("a step's `after` doesn't run for a step that is skipped", async (t) => {
 });
 
 // Each Gate job of the CI workflow runs one part of the gate (parts.mjs), and its limit must be above the sum of its
-// steps' limits, with room for the job's own steps, so that the gate stops a hung step and says which it was.
-test("each Gate job's limit in CI is above the sum of its part's step limits, with room for the job's setup", () => {
+// part's step limits and of the limits of the job's own steps that have one (the runtimes' deletion and the read of
+// the force unmounts, in the journeys jobs), with 10 minutes on top for the job's setup and the steps with no limit
+// of their own. Then the gate stops a hung step and says which it was, before the runner cancels the job.
+test("each Gate job's limit in CI is above the sum of its part's step limits and its own steps' limits, with room for the job's setup", () => {
   const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-  const jobMinutes = (job) => {
+  const jobLimits = (job) => {
     const start = ci.indexOf(`\n  ${job}:\n`);
     assert.ok(start >= 0, `the workflow has the job ${job}`);
-    return Number(/^\s+timeout-minutes: (\d+)$/m.exec(ci.slice(start))[1]);
+    const end = ci.slice(start + 1).search(/\n {2}[a-z][\w-]*:\n/);
+    const body = end === -1 ? ci.slice(start) : ci.slice(start, start + 1 + end);
+    const minutes = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)[1]);
+    const steps = [...body.matchAll(/^ {8}timeout-minutes: (\d+)$/gm)].reduce((total, match) => total + Number(match[1]), 0);
+    return { minutes, steps };
   };
   const jobs = { build: 'gate-build', ...Object.fromEntries(shards.map((shard) => [shard.name, 'gate-journeys'])) };
   assert.deepEqual(Object.keys(jobs), partNames, 'each part has its job');
+  assert.ok(jobLimits('gate-journeys').steps >= 7, "the journeys job's own steps' limits are counted");
   for (const part of partNames) {
     const sum = gateSteps({ root, runDirectory: '/run', part }).reduce((total, step) => total + step.limitMs / 60_000, 0);
-    const minutes = jobMinutes(jobs[part]);
-    assert.ok(minutes >= sum + 10, `${jobs[part]}'s ${minutes} minutes are not 10 above the ${sum} of the part ${part}`);
+    const { minutes, steps } = jobLimits(jobs[part]);
+    assert.ok(minutes >= sum + steps + 10, `${jobs[part]}'s ${minutes} minutes are not 10 above the ${sum} of the part ${part} and the ${steps} of the job's own steps`);
   }
   // Each limit is in whole minutes, so the sums above are whole too.
   for (const step of gateSteps({ root, runDirectory: '/run' })) assert.equal(step.limitMs % 60_000, 0, `${step.name}'s limit is in whole minutes`);
