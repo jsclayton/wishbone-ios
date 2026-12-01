@@ -415,6 +415,9 @@
     "Add again" : {
 
     },
+    "Add group" : {
+
+    },
     "Add it without the link" : {
 
     },
@@ -425,6 +428,9 @@
 
     },
     "Add to" : {
+
+    },
+    "Add users" : {
 
     },
     "Added %@ to %@" : {
@@ -588,6 +594,9 @@
     "Delete %@?" : {
 
     },
+    "Delete group" : {
+
+    },
     "Delete list" : {
 
     },
@@ -669,7 +678,13 @@
     "Enter your name." : {
 
     },
+    "Every active user is already in %@." : {
+
+    },
     "Everyone" : {
+
+    },
+    "Everyone in these groups is in %@" : {
 
     },
     "Everyone who can see %@ sees this." : {
@@ -756,6 +771,9 @@
         }
       }
     },
+    "Give the group a name." : {
+
+    },
     "Give the item a title." : {
 
     },
@@ -781,6 +799,9 @@
 
     },
     "Groups decide who sees this user's lists. A user in no group is seen only by their parents and by you." : {
+
+    },
+    "Groups inside" : {
 
     },
     "Hidden until %@" : {
@@ -876,6 +897,9 @@
 
     },
     "It's your birthday today" : {
+
+    },
+    "Its users and the groups inside it stay. People who see each other only through %@ will stop seeing each other's lists." : {
 
     },
     "Keep editing" : {
@@ -1020,6 +1044,9 @@
     "Needs attention" : {
 
     },
+    "New group" : {
+
+    },
     "New list" : {
 
     },
@@ -1033,6 +1060,9 @@
 
     },
     "No Wishbone found at %@" : {
+
+    },
+    "No groups are inside %@." : {
 
     },
     "No items yet" : {
@@ -1054,6 +1084,9 @@
 
     },
     "No user has that name." : {
+
+    },
+    "No users are directly in %@." : {
 
     },
     "No year" : {
@@ -1267,6 +1300,12 @@
     "Removed from the list" : {
 
     },
+    "Rename" : {
+
+    },
+    "Rename group" : {
+
+    },
     "Running Wishbone" : {
 
     },
@@ -1452,6 +1491,9 @@
     "The recipients changed" : {
 
     },
+    "There are no other groups." : {
+
+    },
     "There's nobody else to invite. You can invite people you can see who aren't on this list." : {
 
     },
@@ -1528,6 +1570,9 @@
 
     },
     "Update Wishbone" : {
+
+    },
+    "Users" : {
 
     },
     "Version %@ (%@)" : {
