@@ -43,7 +43,7 @@ Much of the app is written by AI coding agents that the maintainer directs and r
 
 ## Build from source
 
-You need a Mac with Xcode 27.2 and [mise](https://mise.jdx.dev). A simulator build needs no signing. To build for your own device, set your team and your own bundle prefix in `Config/Local.xcconfig`. [`docs/development.md`](docs/development.md) has every step.
+You need a Mac with Xcode 27.3 and [mise](https://mise.jdx.dev). A simulator build needs no signing. To build for your own device, set your team and your own bundle prefix in `Config/Local.xcconfig`. [`docs/development.md`](docs/development.md) has every step.
 
 ## License
 

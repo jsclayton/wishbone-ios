@@ -54,6 +54,7 @@ import {
   queryStallFlakeIn,
   parseArguments,
   pickDevice,
+  chooseSimulator,
   readinessAnswerLimitMs,
   readinessCallLimitMs,
   recordLimitMs,
@@ -120,6 +121,39 @@ test("the gate's simulators are the ones with its name, on any iOS", () => {
   };
   assert.deepEqual(gateSimulators(devices).map((device) => device.udid), ['B', 'C']);
   assert.deepEqual(gateSimulators({}), []);
+});
+
+const gateOn = (udid, more = {}) => ({ name: 'Wishbone gate', udid, state: 'Shutdown', isAvailable: true, ...more });
+const twoRuntimes = [runtime('27.2', [iPhone('iPhone 18 Pro')]), runtime('27.3', [iPhone('iPhone 18 Pro')])];
+
+test("with the gate's simulator only on an older iOS, the gate makes one on the newest, and keeps the old one", () => {
+  const devices = { 'runtime.iOS-27.2': [gateOn('OLD')], 'runtime.iOS-27.3': [{ name: 'iPhone 18 Pro', udid: 'OTHER', isAvailable: true }] };
+  assert.deepEqual(chooseSimulator(devices, twoRuntimes), { make: { runtime: 'runtime.iOS-27.3', deviceType: 'type.iPhone-18-Pro' }, remove: [] });
+});
+
+test("the gate's simulator on the newest iOS is used again", () => {
+  const devices = { 'runtime.iOS-27.3': [gateOn('NEW')] };
+  assert.deepEqual(chooseSimulator(devices, twoRuntimes), { udid: 'NEW' });
+});
+
+test("with the gate's simulator on an older iOS and on the newest, the gate uses the newest", () => {
+  const devices = { 'runtime.iOS-27.2': [gateOn('OLD', { state: 'Booted' })], 'runtime.iOS-27.3': [gateOn('NEW')] };
+  assert.deepEqual(chooseSimulator(devices, twoRuntimes), { udid: 'NEW' });
+  assert.deepEqual(chooseSimulator({ 'runtime.iOS-27.3': [gateOn('NEW')], 'runtime.iOS-27.2': [gateOn('OLD')] }, twoRuntimes), { udid: 'NEW' });
+});
+
+test("only a gate simulator whose iOS is gone is removed, when the gate makes a new one", () => {
+  const devices = {
+    'runtime.iOS-27.0': [gateOn('GONE', { isAvailable: false })],
+    'runtime.iOS-27.2': [gateOn('OLD')],
+    'runtime.iOS-27.3': [gateOn('BROKEN', { isAvailable: false })],
+  };
+  assert.deepEqual(chooseSimulator(devices, twoRuntimes), { make: { runtime: 'runtime.iOS-27.3', deviceType: 'type.iPhone-18-Pro' }, remove: ['GONE', 'BROKEN'] });
+  assert.deepEqual(chooseSimulator({}, twoRuntimes), { make: { runtime: 'runtime.iOS-27.3', deviceType: 'type.iPhone-18-Pro' }, remove: [] });
+});
+
+test('with no iOS runtime that has an iPhone, there is no simulator to choose', () => {
+  assert.equal(chooseSimulator({ 'runtime.iOS-27.2': [gateOn('OLD')] }, []), null);
 });
 
 test('the audit has four settings, and the first is the default of each', () => {

@@ -81,6 +81,7 @@ export const shards = [
     hosted: true,
     tests: [
       'AddItemJourney/testAddItem',
+      'AuditTests/testTheBottomBarIsTheTabBarOrASearchFieldInTheBottomHalf',
       'DragJourney/testDrag',
       'MenuAcrossSyncJourney/testMenuStaysOpenAcrossASync',
       'SignInJourney/testSignInToTheProfileGate',
