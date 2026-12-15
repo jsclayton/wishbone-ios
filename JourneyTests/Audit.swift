@@ -566,11 +566,13 @@ enum Audit {
       // one that starts above the bar, or one that starts under it and goes on past the bottom of the screen. Which
       // of the two a row is depends on how long the run's names are. In the other settings, it is only a row that
       // starts above the bar: a long screen, such as Home, has its last row there. An element that ends on the
-      // screen under the bar, such as a tab or the bar's own button, is never exempt.
+      // screen under the bar, such as a tab or the bar's own button, is never exempt. See `bottomBarTop` for
+      // where the bar is.
       if issue.auditType == .contrast, let element,
-        case let bar = app.tabBars.firstMatch, bar.exists, element.frame.maxY > bar.frame.minY,
-        element.frame.minY < bar.frame.minY
-          || (setting == largestText.label && element.frame.maxY > app.windows.firstMatch.frame.maxY)
+        case let window = app.windows.firstMatch.frame,
+        let barTop = bottomBarTop(tabBar: tabBarFrame(of: app), searchField: searchFieldFrame(of: app), in: window),
+        element.frame.maxY > barTop,
+        element.frame.minY < barTop || (setting == largestText.label && element.frame.maxY > window.maxY)
       {
         return true
       }
@@ -588,6 +590,28 @@ enum Audit {
       return true
     }
     return (issues, lostElements, partlyScaling)
+  }
+
+  /// The top edge of the bottom bar, for the exception of content that scrolls under it, or nil when the screen
+  /// has none. It is the tab bar's top. On iOS 27.3, a tab bar in its search state, as on the Add screen, is not a
+  /// tab bar to XCUI: it is a plain element that holds the search field and the Close button, and its top is the
+  /// search field's top (measured on 2026-12-14: the bar at y 767, 107 high, and its search field at y 767). So
+  /// with no tab bar, a search field in the bottom half of the window gives the bar's top. A search field in the
+  /// top half is in a navigation bar, and gives none.
+  nonisolated static func bottomBarTop(tabBar: CGRect?, searchField: CGRect?, in window: CGRect) -> CGFloat? {
+    if let tabBar { return tabBar.minY }
+    if let searchField, searchField.minY > window.midY { return searchField.minY }
+    return nil
+  }
+
+  private static func tabBarFrame(of app: XCUIApplication) -> CGRect? {
+    let bar = app.tabBars.firstMatch
+    return bar.exists ? bar.frame : nil
+  }
+
+  private static func searchFieldFrame(of app: XCUIApplication) -> CGRect? {
+    let field = app.searchFields.firstMatch
+    return field.exists ? field.frame : nil
   }
 
   /// The name of an audit's check, such as `contrast`, so a failure or a retry says which check gave the issue. The
