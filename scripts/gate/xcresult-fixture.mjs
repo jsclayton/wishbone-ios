@@ -1,5 +1,5 @@
 // Builds the tree that `xcresulttool get test-results tests` prints for a result bundle, for the gate's own
-// tests. The nodes hold the fields that the gate reads, in the shape that Xcode 27.2 writes them.
+// tests. The nodes hold the fields that the gate reads, in the shape that Xcode 27.3 writes them.
 
 const results = { pass: 'Passed', fail: 'Failed', skip: 'Skipped', known: 'Expected Failure' };
 const details = { fail: 'Failure Message', skip: 'Skip Message', known: 'Expected Failure' };
