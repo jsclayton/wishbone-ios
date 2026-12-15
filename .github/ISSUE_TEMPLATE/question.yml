@@ -36,7 +36,7 @@ body:
     id: os-version
     attributes:
       label: iOS or iPadOS version, and device
-      placeholder: iOS 27.2, iPhone
+      placeholder: iOS 27.3, iPhone
 
   - type: input
     id: server-version

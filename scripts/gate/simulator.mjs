@@ -33,7 +33,7 @@ import { allowedKnownIssues, allowedSkips } from './steps.mjs';
 import { readFailureSpindump, readSpindump, stallIn } from './spindump.mjs';
 import { checkAuditScreenshots, readAttachmentNames, readResultBundle } from './xcresult.mjs';
 
-/** The name of the gate's own simulator. The gate makes it when the machine has none. */
+/** The name of the gate's own simulator. The gate makes it on the newest iOS when that iOS has none. */
 export const simulatorName = 'Wishbone gate';
 
 /** The device that the gate's simulator is, when the newest iOS has it. Otherwise it is that iOS's first iPhone. */
@@ -183,16 +183,34 @@ function simctl(args, options = {}) {
   return execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options });
 }
 
-/** The ID of the gate's own simulator. It makes the simulator when the machine has none that it can use. */
+/**
+ * Chooses the gate's own simulator, from what `simctl list devices --json` and `simctl list runtimes --json` give.
+ * The gate runs on the newest iOS that has the preferred device (`pickDevice`). It uses its simulator there when
+ * it has one, and otherwise makes one, so a new iOS runtime gets a new simulator. A gate simulator on an older iOS
+ * stays as it is: two with the gate's name on different runtimes are normal while an old runtime stays.
+ * Returns `{ udid }` to use, `{ make: { runtime, deviceType }, remove: [udid] }` to make one, after it removes the
+ * gate's simulators whose iOS is gone, or null when the machine has no iOS runtime with an iPhone.
+ */
+export function chooseSimulator(devices, runtimes, name = simulatorName) {
+  const picked = pickDevice(runtimes);
+  if (picked === null) return null;
+  const usable = gateSimulators({ [picked.runtime]: devices?.[picked.runtime] ?? [] }, name).find((device) => device.isAvailable);
+  if (usable !== undefined) return { udid: usable.udid };
+  // A simulator whose iOS is gone can't start. Every other device stays as it is.
+  const remove = gateSimulators(devices, name)
+    .filter((device) => !device.isAvailable)
+    .map((device) => device.udid);
+  return { make: picked, remove };
+}
+
+/** The ID of the gate's own simulator, on the newest iOS. It makes the simulator when that iOS has none. */
 export function findOrMakeSimulator() {
-  const all = gateSimulators(JSON.parse(simctl(['list', 'devices', '--json'])).devices);
-  const usable = all.find((device) => device.isAvailable);
-  if (usable !== undefined) return usable.udid;
-  // A simulator whose iOS is gone can't start. A new one takes its place.
-  for (const device of all) simctl(['delete', device.udid]);
-  const picked = pickDevice(JSON.parse(simctl(['list', 'runtimes', '--json'])).runtimes);
-  if (picked === null) throw new Error('this Mac has no iOS simulator runtime with an iPhone. Install one in Xcode, in Settings, Components');
-  return simctl(['create', simulatorName, picked.deviceType, picked.runtime]).trim();
+  const devices = JSON.parse(simctl(['list', 'devices', '--json'])).devices;
+  const choice = chooseSimulator(devices, JSON.parse(simctl(['list', 'runtimes', '--json'])).runtimes);
+  if (choice === null) throw new Error('this Mac has no iOS simulator runtime with an iPhone. Install one in Xcode, in Settings, Components');
+  if (choice.udid !== undefined) return choice.udid;
+  for (const udid of choice.remove) simctl(['delete', udid]);
+  return simctl(['create', simulatorName, choice.make.deviceType, choice.make.runtime]).trim();
 }
 
 /**
